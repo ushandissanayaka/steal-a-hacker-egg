@@ -227,5 +227,25 @@ export const TRAIL_BY_ID = Object.fromEntries(TRAILS.map((t) => [t.id, t]));
 // The Free Chest: once a day, cash and x2 money and x2 speed for a while.
 export const FREE_CHEST = { cash: 1_000, minutes: 10, every: 24 * 3600 * 1000 };
 
+// The Lucky Wheel in the plaza (walk up to it: its window opens). A free spin every 15 minutes, or
+// pay to spin again sooner (the price grows with what you earn). Its 8 slices, in the order they go
+// round the wheel (clockwise from the top, the same as on the wheel in the plaza); the amounts grow
+// with your income and Speed so a prize is always worth having. weight: how often it comes up.
+export const LUCKY_WHEEL = {
+  every: 15 * 60 * 1000,
+  spinMs: 4600,                                                  // how long the wheel turns
+  price: (income) => Math.max(5_000, Math.round((income * 90) / 1000) * 1000),
+  slices: [
+    { id: 'cash', label: '$', name: 'Cash', color: '#ff3a3a', weight: 22, cash: (inc) => Math.max(1_000, Math.round(inc * 60)) },
+    { id: 'money2', label: 'x2', name: 'x2 Money · 10 min', color: '#ffd23a', weight: 14, potion: 'cash', minutes: 10 },
+    { id: 'speed', label: '♦', name: 'Speed', color: '#3ac85a', weight: 18, speed: (str) => Math.max(200, Math.round(str * 0.08)) },
+    { id: 'cash2', label: '$$', name: 'Big Cash', color: '#2d8bff', weight: 10, cash: (inc) => Math.max(5_000, Math.round(inc * 300)) },
+    { id: 'egg', label: 'EGG', name: 'Free Glitch Egg', color: '#ff8a1a', weight: 6, egg: true },
+    { id: 'luck', label: 'LUCK', name: 'x2 Luck · 15 min', color: '#c04bff', weight: 9, potion: 'luck', minutes: 15 },
+    { id: 'speed2', label: '♦♦', name: 'Big Speed', color: '#19d3ff', weight: 8, speed: (str) => Math.max(1_000, Math.round(str * 0.25)) },
+    { id: 'jackpot', label: '$$$', name: 'JACKPOT', color: '#ff5ab8', weight: 3, cash: (inc) => Math.max(25_000, Math.round(inc * 1200)) },
+  ],
+};
+
 // The Sell stall pays this many seconds of what a thing earns.
 export const SELL_SECONDS = { pc: 60, box: 40 };

@@ -8,9 +8,10 @@
 //      it goes down in your frame
 //   2  while it grows (GROW_SECS, 30 seconds) visit the Phone Shop (its window opens)
 //   3  and the Trails Shop (its window opens)
-//   4  run on the treadmill in front of your frame for 20 seconds (your Speed goes up)
-//   5  back to the egg in your frame: once it has grown, hold E by it and a phone pops out
-//   6  steal an egg on the furthest stage your Speed is enough for, and bring it home safe
+//   4  then the Lucky Wheel (its window opens: a free spin)
+//   5  run on the treadmill in front of your frame for 20 seconds (your Speed goes up)
+//   6  back to the egg in your frame: once it has grown, hold E by it and a hacker pops out
+//   7  steal an egg on the furthest stage your Speed is enough for, and bring it home safe
 // After that it keeps leading:
 //   - a box over your head: take it to your frame and hold E
 //   - a box in your frame that has finished growing: hold E by it to open it
@@ -20,9 +21,10 @@
 import { GuideArrows } from '../entities/GuideArrows.js';
 import { BOX_H } from '../entities/BlockStage.js';
 import { PLAZA, PLOT, ZONES, plotToWorld, formatMoney } from '../../shared/gameData.js';
+import { LUCKY_WHEEL } from './shopData.js';
 import { sound } from './Sound.js';
 
-export const TUTORIAL_DONE = 7;
+export const TUTORIAL_DONE = 8;
 const RUN_FOR = 20;
 const short = (n) => formatMoney(n).slice(1);
 const need = (zone) => Math.max(5, zone.strength); // the Speed a stage's boxes need (as BoxHunt.nearestBox)
@@ -171,23 +173,32 @@ export class Guide {
         };
         break;
       }
-      case 4: { // the treadmill for 20 seconds
+      case 4: { // the Lucky Wheel: walk up to it and its window opens (a free spin waits)
+        if (h.atShop.wheel || this.hunt.ui.get().popup === 'wheel') { this.step = 5; break; }
+        target = this.shop(PLAZA.wheel);
+        const g = this.growingBox();
+        const secs = g ? Math.max(0, Math.ceil((g.readyAt - Date.now()) / 1000)) : 0;
+        const free = Date.now() >= (h.wheelAt || 0) + LUCKY_WHEEL.every;
+        msg = { text: 'Spin the Lucky Wheel! 🎡', sub: secs > 0 ? `Your egg is growing… ${secs}s` : free ? 'Walk up to it: a FREE spin is waiting!' : 'Win cash, Speed, boosts and eggs' };
+        break;
+      }
+      case 5: { // the treadmill for 20 seconds
         if (h.running) this.ran += dt;
         const left = Math.max(0, Math.ceil(RUN_FOR - this.ran));
-        if (left <= 0) { this.step = 5; this.hunt.toast('Great running! Now go hatch your egg 🥚', '#8cff5a'); sound.coins(6); break; }
+        if (left <= 0) { this.step = 6; this.hunt.toast('Great running! Now go hatch your egg 🥚', '#8cff5a'); sound.coins(6); break; }
         target = this.treadmill();
         msg = h.running
           ? { text: `Keep running! ${left}s`, sub: 'Your Speed goes up with every step', progress: this.ran / RUN_FOR }
           : { text: 'Run on the treadmill for 20s! ⚡', sub: 'Step onto the belt in front of your frame' };
         break;
       }
-      case 5: { // hatch the egg in your frame (once it has grown)
+      case 6: { // hatch the egg in your frame (once it has grown)
         if (this.hatchedAt == null) this.hatchedAt = h.hatched || 0;
-        if ((h.hatched || 0) > this.hatchedAt) { this.step = 6; this.hunt.toast('A new hacker! It earns cash for you every second 💰', '#8cff5a'); break; }
+        if ((h.hatched || 0) > this.hatchedAt) { this.step = 7; this.hunt.toast('A new hacker! It earns cash for you every second 💰', '#8cff5a'); break; }
         const opening = h.placed.some((q) => q.box && q.opening && !q.opened);
         const q = this.readyBox() || this.growingBox();
         if (!q) {
-          if (!opening) this.step = 6; // (no egg left to hatch: on to the last step)
+          if (!opening) this.step = 7; // (no egg left to hatch: on to the last step)
           else msg = { text: 'Here it comes… 📱' };
           break;
         }
@@ -201,7 +212,7 @@ export class Guide {
           : { text: 'Your egg is ready! Hatch it 🥚', sub: 'Go to it in your frame and hold E' };
         break;
       }
-      case 6: { // steal an egg on the stage that matches your Speed, and bring it home
+      case 7: { // steal an egg on the stage that matches your Speed, and bring it home
         if (h.carry?.safe) { this.step = TUTORIAL_DONE; break; }
         if (h.carry) { ({ target, msg } = this.carryMsg()); break; }
         const top = this.topZone();

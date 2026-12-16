@@ -22,7 +22,7 @@ import {
 } from '../entities/PhoneCatalog.js';
 import {
   GEAR, GEAR_BY_ID, ZAP_SECONDS, LUCK_BOOST, FREE_EGG_BOOST, dexReward, dexZoneReward, QUESTS, QUEST_BY_ID, WEEKLY,
-  RESTOCK_PRICE, EVENT_SHOP, DUMBBELLS,
+  RESTOCK_PRICE, EVENT_SHOP, DUMBBELLS, LUCKY_WHEEL,
 } from './shopData.js';
 import { buildGear } from '../entities/GearModels.js';
 import { sound } from './Sound.js';
@@ -50,6 +50,7 @@ const methods = {
     this.spinPity = 0;           // Random Phone spins since the last Secret+
     this.packs = {};             // packs bought
     this.freeEggAt = 0;          // when the free x2 egg speed was last taken
+    this.wheelAt = 0;            // when the Lucky Wheel's free spin was last used
     this.event = { cookies: 0, day: '', daily: [], week: '', weekly: [], bought: {} };
     this.bannedUntil = 0;        // a Ban Hammer hit: no stealing until then
     this.icedUntil = 0;          // a Freeze Gun hit: frozen until then
@@ -60,7 +61,7 @@ const methods = {
   extrasSnapshot() {
     return {
       gear: [...this.gear], dex: JSON.parse(JSON.stringify(this.dex)), dexZones: { ...this.dexZones },
-      eggPity: { ...this.eggPity }, spinPity: this.spinPity, packs: { ...this.packs }, freeEggAt: this.freeEggAt,
+      eggPity: { ...this.eggPity }, spinPity: this.spinPity, packs: { ...this.packs }, freeEggAt: this.freeEggAt, wheelAt: this.wheelAt,
       event: JSON.parse(JSON.stringify(this.event)),
     };
   },
@@ -74,6 +75,7 @@ const methods = {
     this.spinPity = d.spinPity || 0;
     this.packs = { ...(d.packs || {}) };
     this.freeEggAt = d.freeEggAt || 0;
+    this.wheelAt = Math.min(d.wheelAt || 0, Date.now());
     const e = d.event || {};
     this.event = { cookies: e.cookies || 0, day: e.day || '', daily: e.daily || [], week: e.week || '', weekly: e.weekly || [], bought: e.bought || {} };
     this.ensureQuests();
@@ -89,6 +91,7 @@ const methods = {
       eggPity: { ...this.eggPity }, spinPity: this.spinPity, packs: { ...this.packs },
       luckLeft: Math.ceil(this.potions.luck || 0), eggBoostLeft: Math.ceil(this.potions.eggs || 0),
       freeEggIn: Math.max(0, this.freeEggAt + FREE_EGG_BOOST.every - Date.now()),
+      wheelAt: this.wheelAt, wheelPrice: this.wheelPrice(),
       eggSpeed: this.eggSpeed(), treadName: DUMBBELLS[this.dumbbell]?.name, treadLevel: this.dumbbell,
       stockLeft: this.stockLeft(), stockSlot: this.stockSlot,
       freeEggLeft: Math.max(0, Math.ceil(FREE_GLITCH_EGG.secs - (this.freeEggT || 0))),
@@ -148,6 +151,43 @@ const methods = {
     this.push({ eggWin: { egg: eggId, n, at: Date.now() } });
     this.toast(`You got ${n} ${egg.id === 'guardian' ? 'Guardian' : 'Pro Max'} Egg${n > 1 ? 's' : ''}! Place them in your base to hatch them.`, '#8cff5a');
     this.afterBuy();
+  },
+
+  // ------------------------------------------------------------------ the Lucky Wheel
+
+  wheelPrice() { return LUCKY_WHEEL.price(this.stats.income || 0); },
+
+  // A spin: free once every 15 minutes, else paid for. The slice is picked now (by weight), the
+  // window turns the wheel onto it, and the prize is given as it lands.
+  spinWheel() {
+    if (this.wheelSpin && Date.now() - this.wheelSpin < LUCKY_WHEEL.spinMs + 300) return; // one spin at a time
+    const free = Date.now() >= this.wheelAt + LUCKY_WHEEL.every;
+    if (!free && !this.pay(this.wheelPrice())) return;
+    if (free) this.wheelAt = Date.now();
+    const slices = LUCKY_WHEEL.slices;
+    let r = Math.random() * slices.reduce((a, s) => a + s.weight, 0), i = 0;
+    while (i < slices.length - 1 && r >= slices[i].weight) { r -= slices[i].weight; i++; }
+    const s = slices[i];
+    const cash = s.cash ? s.cash(this.stats.income || 0) : 0;
+    const speed = s.speed ? s.speed(this.stats.strength || 0) : 0;
+    const text = cash ? `+${formatMoney(cash)}` : speed ? `+${short(speed)} Speed` : s.name;
+    const at = Date.now();
+    this.wheelSpin = at;
+    this.questAdd('spin', 1);
+    sound.coins(3);
+    this.push({ wheelSpin: { i, at, text, name: s.name, landed: false } });
+    this.syncShop();
+    this.game.net?.save?.();
+    setTimeout(() => {
+      if (cash) { this.stats.cash += cash; this.push({ cashPop: { amount: cash, at: performance.now() } }); }
+      if (speed) this.stats.strength += speed;
+      if (s.potion) this.potions[s.potion] = Math.max(0, this.potions[s.potion] || 0) + s.minutes * 60;
+      if (s.egg) this.bag.push(this.shopEgg(FREE_GLITCH_EGG, pickByChance(FREE_GLITCH_EGG.phones, Math.random, this.luckMult())));
+      sound.coins(s.id === 'jackpot' ? 16 : 10);
+      this.toast(`Lucky Wheel: ${s.name}${cash || speed ? ` ${text}` : ''}!${s.egg ? ' Place it in your base to hatch it.' : ''}`, '#ffd23a');
+      this.push({ wheelSpin: { i, at, text, name: s.name, landed: true }, stats: { ...this.stats } });
+      this.afterBuy();
+    }, LUCKY_WHEEL.spinMs);
   },
 
   // ------------------------------------------------------------------ the Random Phone

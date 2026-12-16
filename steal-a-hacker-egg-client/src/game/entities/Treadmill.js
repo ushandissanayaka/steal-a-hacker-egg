@@ -247,7 +247,13 @@ function magicWalls(ctx, level) {
   const col = d.bar;
   const add = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false };
   const mat = (extra) => { const m = new THREE.MeshBasicMaterial({ ...add, ...extra }); mats.push(m); return m; };
-  const RX = W + 3.5, RZ = L + 3;                // an oval that fits the treadmill (round, stretched)
+  // A true circle round the treadmill's middle, just big enough to take in the whole deck and the holo
+  // display's posts (the display's size and place as buildTreadmill makes it), so nothing pokes
+  // through it. It stays clear of the frame: the treadmill starts TREAD_FRONT out from it, so the
+  // circle's near edge is still about 5 units in front of the frame's stage and stairs at every level.
+  const Dw = 6.5 + level * 2.6, Dz = L + 1.4, Dy = T + 6 + level * 1.7;
+  const R = Math.max(Math.hypot(W, L), Math.hypot(Dw / 2, Dz + 0.8)) + 1.2;
+  const RX = R, RZ = R;
   const fx = new THREE.Group();
   g.add(fx);
   // a thin glowing line round an oval (rx by rz) at height y
@@ -269,7 +275,7 @@ function magicWalls(ctx, level) {
   circle.renderOrder = 1;
   fx.add(circle);
 
-  // the round wall on it
+  // the round wall on it (all the way round)
   const wallH = 3.6 + level * 0.8;
   const wallTex = runeWallTexture(col, level, 11 + level);
   const around = Math.PI * (RX + RZ);
@@ -305,7 +311,7 @@ function magicWalls(ctx, level) {
   // the floating ring(s) a little over the treadmill, turning the other way
   const rings = [];
   for (let k = 0, n = level >= 4 ? 2 : 1; k < n; k++) {
-    const rx = W + 1.6 + k * 1.4, rz = L + 1.2 + k * 1.4, h = 1.3 + level * 0.22;
+    const rx = Math.hypot(W, L) + 0.8 + k * 1.4, rz = rx, h = 1.3 + level * 0.22; // round, just round the deck
     const tex = runeWallTexture(col, level, 101 + level * 7 + k, true);
     tex.repeat.x = Math.max(3, Math.round((Math.PI * (rx + rz)) / (h * 4)));
     const ring = new THREE.Group();
@@ -314,7 +320,7 @@ function magicWalls(ctx, level) {
     ring.add(band);
     band.scale.set(rx, 1, rz);
     for (const y of [-h / 2, h / 2]) oval(ring, rx, rz, y, 0.06, edgeM);
-    const y = T + 7 + level * 0.35 + k * 2.4;
+    const y = Math.min(T + 7 + level * 0.35 + k * 2.4, Dy - h / 2 - 0.5); // (always under the holo display)
     ring.position.y = y;
     fx.add(ring);
     rings.push({ ring, tex, y, dir: k % 2 ? 1 : -1, ph: k * 2 });
