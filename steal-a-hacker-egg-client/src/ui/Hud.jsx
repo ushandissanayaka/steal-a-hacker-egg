@@ -14,6 +14,7 @@ import './popups.css';
 import './fx3d.css';
 import GearShop from './GearShop.jsx';
 import { TrailsShop, SellStall, FreeChest, CrateWin, PhoneShop } from './StallPopups.jsx';
+import { LuckyWheel } from './LuckyWheel.jsx';
 import { Look3D } from './shopArt.jsx';
 import { SpeedShop, EventPopup, SpinReel, GotPhones } from './Popups2.jsx';
 import { GEAR_BY_ID } from '../game/systems/shopData.js';
@@ -248,6 +249,7 @@ export default function Hud({ onSlowMode, onBuyUpgrade, onCloseUpgrade, onTakeHo
       {ui.popup === 'sell' && <SellStall ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'phoneshop' && <PhoneShop ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'freechest' && <FreeChest ui={ui} act={act} onClose={() => open({ popup: null })} />}
+      {ui.popup === 'wheel' && <LuckyWheel ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.crateWin && <CrateWin win={ui.crateWin} onClose={() => open({ crateWin: null })} />}
       {ui.popup === 'index' && <Index3 ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'hammer' && <GearShop kind="hammer" ui={ui} act={act} onClose={() => open({ popup: null })} />}

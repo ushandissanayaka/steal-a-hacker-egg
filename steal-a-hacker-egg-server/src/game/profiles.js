@@ -127,7 +127,7 @@ export function cleanSave(d) {
     dex: obj(d.dex, (r) => ({ count: num(r?.count, 1e9), claimed: !!r?.claimed })),
     dexZones: obj(d.dexZones, (v) => !!v),
     eggPity: obj(d.eggPity, (v) => num(v, 1e6)), spinPity: num(d.spinPity, 1e6),
-    packs: obj(d.packs, (v) => !!v), freeEggAt: num(d.freeEggAt, 1e14),
+    packs: obj(d.packs, (v) => !!v), freeEggAt: num(d.freeEggAt, 1e14), wheelAt: num(d.wheelAt, 1e14),
     event: {
       cookies: num(d.event?.cookies, 1e9), day: str(d.event?.day, 12), week: str(d.event?.week, 12),
       daily: (Array.isArray(d.event?.daily) ? d.event.daily : []).slice(0, 8).map(quest),

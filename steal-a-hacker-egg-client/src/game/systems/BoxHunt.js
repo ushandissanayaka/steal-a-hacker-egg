@@ -191,7 +191,7 @@ export class BoxHunt {
       strength: this.stats.strength, cash: this.stats.cash,
       passes: { ...this.passes }, potions: { ...this.potions }, dumbbell: this.dumbbell, slotsBought: this.slotsBought,
       penLevel: this.game.levels.pen[this.penIndex] || 1,
-      hammers: [...this.hammers], hammer: this.hammer, auras: [...this.auras], aura: this.aura, tutorial: this.tutorial, tutorialV: 2,
+      hammers: [...this.hammers], hammer: this.hammer, auras: [...this.auras], aura: this.aura, tutorial: this.tutorial, tutorialV: 3,
       codesUsed: [...this.codesUsed], index, zoneClaimed: { ...this.zoneClaimed },
       found: JSON.parse(JSON.stringify(this.found)), foundZones: { ...this.foundZones }, speedLevel: this.speedLevel, limitedLeft: { ...this.limitedLeft },
       trails: [...this.trails], trail: this.trail, freeChestAt: this.freeChestAt,
@@ -231,7 +231,9 @@ export class BoxHunt {
     this.tutorial = Number.isFinite(d.tutorial) ? d.tutorial : (d.placed?.length ? TUTORIAL_DONE : 0);
     // the first tutorial ended at step 5; the new one has two more steps (hatch, then steal on your
     // own stage): someone who finished the old one has finished this one too
-    if (Number.isFinite(d.tutorial) && d.tutorialV !== 2 && d.tutorial >= 5) this.tutorial = TUTORIAL_DONE;
+    if (Number.isFinite(d.tutorial) && !(d.tutorialV >= 2) && d.tutorial >= 5) this.tutorial = TUTORIAL_DONE;
+    // v3 put the Lucky Wheel in after the two shops (step 4): a save from v2 past the shops moves on by one
+    else if (Number.isFinite(d.tutorial) && d.tutorialV === 2 && d.tutorial >= 4) this.tutorial = Math.min(TUTORIAL_DONE, d.tutorial + 1);
     this.index = {};
     for (const [k, r] of Object.entries(d.index || {})) if (PET_BY_NAME[k]) this.index[k] = { ...r };
     this.zoneClaimed = { ...(d.zoneClaimed || {}) };
@@ -1074,7 +1076,7 @@ export class BoxHunt {
     const p = this.pos;
     // walk up to a stall and its window opens (walk away and it closes); the fuse machine opens the
     // shop at its featured deals
-    for (const [kind, at, ahead] of [['gems', PLAZA.hammerShop, 14], ['trails', PLAZA.auraShop, 14], ['sell', PLAZA.sellStall, 14], ['freechest', PLAZA.freeGift, 12], ['crate', PLAZA.fuse, 14]]) {
+    for (const [kind, at, ahead] of [['gems', PLAZA.hammerShop, 14], ['trails', PLAZA.auraShop, 14], ['sell', PLAZA.sellStall, 14], ['freechest', PLAZA.freeGift, 12], ['crate', PLAZA.fuse, 14], ['wheel', PLAZA.wheel, 12]]) {
       const inside = this.player.deadT <= 0 && Math.hypot(p.x - at.x, p.z - (at.z + ahead)) < 10;
       if (inside === !!this.atShop[kind]) continue;
       this.atShop[kind] = inside;

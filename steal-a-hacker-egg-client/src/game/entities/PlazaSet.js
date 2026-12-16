@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Voxels } from '../util/bake.js';
 import { glowRing } from '../util/geometry.js';
 import { makeBillboard, makeTextPlane, canvasTexture, drawOutlinedText, FONT_TITLE, FONT_UI } from '../util/canvasText.js';
+import { LUCKY_WHEEL } from '../systems/shopData.js';
 
 const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 const WOOD = ['#c98a4b', '#b97a3e', '#d39555', '#a96d36'];
@@ -442,10 +443,8 @@ export function buildFuseBox() {
 
 // ---------------------------------------------------------------- the lucky wheel
 
-const WHEEL_SEGS = [
-  ['#ff3a3a', '$'], ['#ffd23a', 'x2'], ['#3ac85a', '♦'], ['#2d8bff', '$$'],
-  ['#ff8a1a', '★'], ['#c04bff', 'x3'], ['#19d3ff', '♦♦'], ['#ff5ab8', '?'],
-];
+// the same slices as the Lucky Wheel's window (LUCKY_WHEEL in shopData)
+const WHEEL_SEGS = LUCKY_WHEEL.slices.map((s) => [s.color, s.label]);
 let wheelTex = null;
 function wheelTexture() {
   if (wheelTex) return wheelTex;
