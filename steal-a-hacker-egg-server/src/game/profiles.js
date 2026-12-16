@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MongoClient } from 'mongodb';
+import { LIFE_KEYS } from '../shared/achievements.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
 const FILE = path.join(DATA_DIR, 'profiles.json');
@@ -133,6 +134,9 @@ export function cleanSave(d) {
       weekly: (Array.isArray(d.event?.weekly) ? d.event.weekly : []).slice(0, 8).map(quest),
       bought: obj(d.event?.bought, (v) => num(v, 1e6)),
     },
+    // lifetime counters for the achievements (eggs stolen, hatched...). The achievements themselves
+    // (ach) are the server's: never taken from a client; the room adds them (see StartingPlaceRoom).
+    life: Object.fromEntries(LIFE_KEYS.map((k) => [k, num(d.life?.[k])])),
     savedAt: Date.now(),
   };
 }

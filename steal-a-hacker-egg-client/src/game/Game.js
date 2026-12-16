@@ -23,6 +23,7 @@ import { QualityManager } from './systems/QualityManager.js';
 import { sound } from './systems/Sound.js';
 import { removeBootScreen } from '../ui/boot.js';
 import { Weather } from './systems/Weather.js';
+import { loadEmotes } from '../bloxity/emotes.js';
 
 const SUN_OFFSET = new THREE.Vector3(60, 110, 40);
 
@@ -143,6 +144,24 @@ export class Game {
     bloxity.onSettings(refreshProfile);
     // Boxity ad breaks (it may run one at any time): the game pauses until it ends
     bloxity.onAdBreak((on) => { this.paused = on; });
+
+    // Boxity's menu and emote picker: an emote plays on your character (and everyone else sees it);
+    // "Reset Character" takes you home to your base
+    loadEmotes();
+    bloxity.onPlayerEvent(({ event, data }) => {
+      if (event === 'play_emote' && typeof data === 'string') {
+        this.player.avatar.playEmote(data);
+        this.net?.emote(data);
+      } else if (event === 'respawn_request') this.hunt?.goHome();
+    });
+    // Boxity's synced settings: graphics (the highest quality the auto quality may use), camera
+    // sensitivity and the FPS counter (volumes are applied by Sound.js, chat bubbles by Multiplayer.js)
+    bloxity.onSettings((s) => {
+      this.quality.setUserCap(s.graphics_quality);
+      const sens = parseFloat(s.camera_sensitivity);
+      this.cameraCtl.sensitivity = Number.isFinite(sens) ? Math.min(5, Math.max(0.1, sens)) : 1;
+      this.ui.set({ showFps: s.show_fps === 'true' });
+    });
 
     // clicks on the world: the upgrade boards (and placing what you hold)
     renderer.domElement.addEventListener('pointerup', this.onClick);

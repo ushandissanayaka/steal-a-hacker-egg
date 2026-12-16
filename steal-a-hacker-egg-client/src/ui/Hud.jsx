@@ -18,7 +18,27 @@ import { Look3D } from './shopArt.jsx';
 import { SpeedShop, EventPopup, SpinReel, GotPhones } from './Popups2.jsx';
 import { GEAR_BY_ID } from '../game/systems/shopData.js';
 import './hud2.css';
-import { HudLeft, HudStats, HudRight, NightTimer, Shop3, Index3, GrowingEggs, ActiveList, TrollShop, FreeEgg, Trade } from './Hud3.jsx';
+import { HudLeft, HudStats, HudRight, NightTimer, Shop3, Index3, GrowingEggs, ActiveList, TrollShop, FreeEgg, Trade, Achievements } from './Hud3.jsx';
+import { ACHIEVEMENT_BY_KEY } from '../shared/achievements.js';
+
+// "Achievement unlocked!": a gold banner at the top middle for a few seconds
+function AchievementPop({ pop }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!pop) return undefined;
+    setShow(true);
+    const t = setTimeout(() => setShow(false), 4200);
+    return () => clearTimeout(t);
+  }, [pop?.at]);
+  const a = pop && ACHIEVEMENT_BY_KEY[pop.key];
+  if (!a || !show) return null;
+  return (
+    <div className={`ach-pop ${a.rarity}`} key={pop.at} onClick={() => { uiStore.set({ popup: 'achievements' }); setShow(false); }}>
+      <i>{a.icon}</i>
+      <span><small>ACHIEVEMENT UNLOCKED!{pop.more > 0 ? ` (+${pop.more} more)` : ''}</small><b>{a.name}</b><em>{a.desc}</em></span>
+    </div>
+  );
+}
 
 
 // The lighting that gives every icon its 3D look: a soft bevel lit from the top left (a specular
@@ -221,6 +241,9 @@ export default function Hud({ onSlowMode, onBuyUpgrade, onCloseUpgrade, onTakeHo
       {ui.popup === 'troll' && <TrollShop ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'freeegg' && <FreeEgg ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'trade' && <Trade ui={ui} onClose={() => open({ popup: null })} />}
+      {ui.popup === 'achievements' && <Achievements ui={ui} onClose={() => open({ popup: null })} />}
+      <AchievementPop pop={ui.achPop} />
+      {ui.showFps && ui.netStatus && <div className="fps-box">{ui.netStatus.fps} FPS · {ui.netStatus.ping ? `${ui.netStatus.ping} ms` : 'offline'}</div>}
       {ui.popup === 'trails' && <TrailsShop ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'sell' && <SellStall ui={ui} act={act} onClose={() => open({ popup: null })} />}
       {ui.popup === 'phoneshop' && <PhoneShop ui={ui} act={act} onClose={() => open({ popup: null })} />}

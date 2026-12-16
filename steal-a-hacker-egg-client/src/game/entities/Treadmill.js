@@ -5,12 +5,10 @@
 //
 // It has the basic level and 5 upgrades (TREADMILLS in shopData). Every upgrade makes the treadmill
 // itself bigger, puts a bigger and higher holo display over its console (its level and Speed per step),
-// adds more rising sparks, and brings its own surroundings:
-//   1 Coconut  three coconut trees round it on a patch of sand
-//   2 Abyss    octopus tentacles curling up round it, jellyfish floating on both sides
-//   3 Temple   four stone pillars with beams, lanterns hanging along both sides
-//   4 Diamond  a car covered in diamonds parked at its side, big diamonds floating round it
-//   5 Thunder  four tesla pylons with lightning between them, giant fans on both sides
+// adds more rising sparks, and puts magic walls round it in its own colour (magicWalls): a magic
+// circle on its floor with a round wall of glowing runes standing on it, and a floating ring of runes
+// a little over it. Each level they grow taller and grander: rune crystals on the wall (2+), a beam
+// of light (3+), a second floating ring (4+), more runes, star points and shards every level.
 //
 // Built in world units, standing on the ground at its middle. The runner faces local +Z (towards the
 // console); the belt runs along Z. The outer side (away from the frame's gate) is local -X.
@@ -132,356 +130,243 @@ function dotTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-// ---------------------------------------------------------------- the surroundings of each upgrade
+// ---------------------------------------------------------------- the magic walls of each upgrade
 
-// a coconut palm leaning out along dir (an angle in x-z), its crown of drooping leaves and coconuts
-function palm(v, x, z, h, lean, dir) {
-  const seg = 1.4, n = Math.round(h / seg);
-  let px = x, pz = z;
-  for (let i = 0; i < n; i++) {
-    const t = i / n, off = lean * t * t;
-    px = x + Math.cos(dir) * off; pz = z + Math.sin(dir) * off;
-    v.box(px, i * seg, pz, 1.6 - t * 0.4, seg + 0.05, 1.6 - t * 0.4, i % 2 ? '#8a5a2a' : '#a87038');
-  }
-  const top = n * seg;
-  v.box(px, top - 0.5, pz, 2.2, 1.1, 2.2, '#3fb83a');
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2 + 0.2;
-    v.box(px + Math.cos(a) * 2.6, top - 0.2, pz + Math.sin(a) * 2.6, 5.6, 0.35, 1.8, k % 2 ? '#3fb83a' : '#2f9a2a', { ry: -a, rz: -0.38 });
-    v.box(px + Math.cos(a) * 5.6, top - 1.5, pz + Math.sin(a) * 5.6, 2.8, 0.3, 1.3, '#2a8a26', { ry: -a, rz: -0.95 });
-  }
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI * 2 + 0.6;
-    v.box(px + Math.cos(a) * 0.95, top - 1.5, pz + Math.sin(a) * 0.95, 0.95, 0.95, 0.95, '#6a4220');
-  }
+const rgba = (hex, a) => { const c = new THREE.Color(hex); return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`; };
+const seeded = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+
+// a rune: a few strokes joining the points of a 3x3 grid, sometimes with a ring or a dot
+function drawRune(g, cx, cy, r, rnd) {
+  const pt = () => [cx + (Math.floor(rnd() * 3) - 1) * r * 0.8, cy + (Math.floor(rnd() * 3) - 1) * r];
+  g.beginPath();
+  let [x, y] = pt();
+  g.moveTo(x, y);
+  for (let i = 0, n = 3 + Math.floor(rnd() * 3); i < n; i++) { [x, y] = pt(); g.lineTo(x, y); }
+  g.stroke();
+  if (rnd() < 0.35) { g.beginPath(); g.arc(cx, cy, r * 0.42, 0, Math.PI * 2); g.stroke(); }
+  if (rnd() < 0.4) { g.beginPath(); g.arc(cx + (rnd() - 0.5) * r, cy - r * 0.7, 3, 0, Math.PI * 2); g.fill(); }
 }
 
-function coconut(ctx) {
-  const { v, gl, W, L, solids } = ctx;
-  // a patch of sand with a lighter rim, shells and starfish
-  v.box(0, 0, 0, W * 2 + 14, 0.1, L * 2 + 14, '#f2d98a');
-  v.box(0, 0, 0, W * 2 + 16, 0.06, L * 2 + 16, '#ffe9a8');
-  for (const [x, z, c] of [[-W - 5, -2, '#ff8a5a'], [W + 5.5, 3, '#ff6a8a'], [-W - 3, L + 4, '#ffb05a'], [W + 3, -L - 4, '#ff8a5a']]) {
-    v.box(x, 0.1, z, 1.6, 0.18, 0.45, c, { ry: 0.3 });
-    v.box(x, 0.1, z, 0.45, 0.18, 1.6, c, { ry: 0.3 });
+// The strip that wraps round a wall (it tiles across): a lattice of diamonds, glowing bands with a row
+// of runes between them, little diamonds floating above. band: lit in the middle and fading to both
+// edges (the floating ring); otherwise bright at its foot and fading towards its top (the wall).
+function runeWallTexture(color, level, seed, band = false) {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 256;
+  const g = c.getContext('2d');
+  const rnd = seeded(seed);
+  const grad = g.createLinearGradient(0, 256, 0, 0);
+  if (band) { grad.addColorStop(0, rgba(color, 0)); grad.addColorStop(0.5, rgba(color, 0.55)); grad.addColorStop(1, rgba(color, 0)); }
+  else { grad.addColorStop(0, rgba(color, 1)); grad.addColorStop(0.5, rgba(color, 0.45)); grad.addColorStop(1, rgba(color, 0.02)); }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 1024, 256);
+  // the lattice
+  g.strokeStyle = 'rgba(255,255,255,0.16)';
+  g.lineWidth = 2;
+  for (let x = -256; x <= 1024 + 256; x += 64) {
+    g.beginPath(); g.moveTo(x, 256); g.lineTo(x + 256, 0); g.moveTo(x, 256); g.lineTo(x - 256, 0); g.stroke();
   }
-  for (const [x, z] of [[-W - 6, L - 2], [W + 6, -L + 6], [-W - 2.5, -L - 5]]) v.box(x, 0.1, z, 1.8, 1.0, 1.4, '#9a958a', { ry: x });
-  // the three coconut trees
-  for (const [x, z, h, dir] of [[-W - 4.5, -L + 2, 17, Math.PI * 1.1], [W + 4.5, -L + 3, 14.5, -0.1], [-W - 4, L - 1, 13, Math.PI * 0.85]]) {
-    palm(v, x, z, h, 2.6, dir);
-    solids.push({ x, z, r: 1.1 });
+  // the glowing bands, and the runes between them
+  const y0 = band ? 92 : 150, y1 = band ? 164 : 214;
+  g.shadowColor = color; g.shadowBlur = 16;
+  g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff';
+  const line = (y, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); };
+  line(y0, 3); line(y1, 3);
+  if (!band) line(246, 7);
+  else { line(y0 - 14, 1.5); line(y1 + 14, 1.5); }
+  g.lineWidth = 3.5; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let i = 0; i < 16; i++) {
+    drawRune(g, i * 64 + 32, (y0 + y1) / 2, 20, rnd);
+    // a small diamond between each two runes, on the band
+    const dx = i * 64;
+    g.beginPath(); g.moveTo(dx, (y0 + y1) / 2 - 7); g.lineTo(dx + 5, (y0 + y1) / 2); g.lineTo(dx, (y0 + y1) / 2 + 7); g.lineTo(dx - 5, (y0 + y1) / 2); g.closePath(); g.fill();
   }
-  // little glowing tiki torches at the back corners
-  for (const s of [-1, 1]) {
-    v.box(s * (W + 2), 0, -L - 2, 0.5, 3.4, 0.5, '#6a4220');
-    v.box(s * (W + 2), 3.4, -L - 2, 0.9, 0.5, 0.9, '#3a2410');
-    gl.box(s * (W + 2), 3.9, -L - 2, 0.6, 0.9, 0.6, '#ffb43a');
+  // diamonds and sparks floating above (more at the higher levels)
+  if (!band) for (let i = 0, n = 10 + level * 4; i < n; i++) {
+    const x = rnd() * 1024, y = 30 + rnd() * 100, s = 3 + rnd() * 6;
+    g.globalAlpha = 0.35 + (y / 130) * 0.6;
+    g.beginPath(); g.moveTo(x, y - s * 1.6); g.lineTo(x + s, y); g.lineTo(x, y + s * 1.6); g.lineTo(x - s, y); g.closePath(); g.fill();
   }
+  g.globalAlpha = 1;
+  const t = canvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
 }
 
-// an octopus tentacle growing out of the ground and curling over towards dir, dark with glowing suckers
-function tentacle(v, gl, x, z, h, dir, curl = 4) {
-  const n = 16, seg = h / n;
-  let s = 0, y = 0, a = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / n, th = 1.9 * (1 - t) + 0.4;
-    const cs = s + Math.sin(a) * seg / 2, cy = y + Math.cos(a) * seg / 2;
-    const px = x + Math.cos(dir) * cs, pz = z + Math.sin(dir) * cs;
-    v.box(px, cy - seg * 0.6, pz, th, seg * 1.25, th, i % 2 ? '#1c2a4a' : '#24345a', { ry: -dir, rz: -a });
-    if (i % 2 === 0 && i < n - 2) {
-      // a sucker on the inside of the curl
-      const nx = Math.cos(a), ny = -Math.sin(a);
-      gl.box(px + Math.cos(dir) * nx * th * 0.55, cy + ny * th * 0.55 - 0.2, pz + Math.sin(dir) * nx * th * 0.55, th * 0.45, 0.4, th * 0.45, '#5af0ff', { ry: -dir, rz: -a });
-    }
-    s += Math.sin(a) * seg; y += Math.cos(a) * seg;
-    a += (curl / n) * (0.06 + t * t * t * 3.6); // nearly straight up, curling hard at the tip
+// The magic circle on the ground: rings, a band of runes, a star with as many points as the level
+// gives, and a glowing heart.
+function magicCircleTexture(color, level) {
+  const S = 1024, C = S / 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = seeded(level * 31 + 5);
+  const glow = g.createRadialGradient(C, C, 0, C, C, C);
+  glow.addColorStop(0, rgba(color, 0.35)); glow.addColorStop(0.6, rgba(color, 0.12)); glow.addColorStop(0.97, rgba(color, 0.3)); glow.addColorStop(1, rgba(color, 0));
+  g.fillStyle = glow;
+  g.fillRect(0, 0, S, S);
+  g.shadowColor = color; g.shadowBlur = 18;
+  g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff';
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const ring = (r, w) => { g.lineWidth = w; g.beginPath(); g.arc(C, C, r, 0, Math.PI * 2); g.stroke(); };
+  ring(500, 8); ring(470, 3); ring(388, 3); ring(370, 6);
+  // the runes round the band between the outer rings
+  g.lineWidth = 4;
+  const nR = 24 + level * 4;
+  for (let i = 0; i < nR; i++) {
+    const a = (i / nR) * Math.PI * 2;
+    g.save(); g.translate(C + Math.cos(a) * 429, C + Math.sin(a) * 429); g.rotate(a + Math.PI / 2);
+    drawRune(g, 0, 0, 16, rnd);
+    g.restore();
   }
+  // the star: two overlapping polygons joining every second point
+  const n = 4 + level;
+  g.lineWidth = 5;
+  for (const off of [0, Math.PI / n]) {
+    g.beginPath();
+    for (let i = 0; i <= n; i++) { const a = off + (i * 2 * Math.PI * 2) / (n * 2) - Math.PI / 2; const f = i ? 'lineTo' : 'moveTo'; g[f](C + Math.cos(a) * 370, C + Math.sin(a) * 370); }
+    g.stroke();
+  }
+  ring(210, 4); ring(190, 2);
+  // little circles on the star's points
+  for (let i = 0; i < n * 2; i++) { const a = (i * Math.PI) / n - Math.PI / 2; g.lineWidth = 3; g.beginPath(); g.arc(C + Math.cos(a) * 370, C + Math.sin(a) * 370, 18, 0, Math.PI * 2); g.stroke(); }
+  // the heart
+  const h = g.createRadialGradient(C, C, 0, C, C, 150);
+  h.addColorStop(0, 'rgba(255,255,255,0.7)'); h.addColorStop(0.4, rgba(color, 0.4)); h.addColorStop(1, rgba(color, 0));
+  g.fillStyle = h; g.beginPath(); g.arc(C, C, 150, 0, Math.PI * 2); g.fill();
+  return canvasTexture(c);
 }
 
-function jellyfish(ctx, x, y, z, r, color, ph) {
-  const { g, anim, mats } = ctx;
-  const j = new THREE.Group();
-  const bell = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const core = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  mats.push(bell, core);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), bell);
-  const inner = new THREE.Mesh(new THREE.SphereGeometry(r * 0.45, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), core);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.95, r * 0.08, 6, 20), bell);
-  rim.rotation.x = Math.PI / 2;
-  j.add(dome, inner, rim);
-  const legs = [];
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2;
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, r * 2.4, 0.16), bell);
-    leg.position.set(Math.cos(a) * r * 0.6, -r * 1.2, Math.sin(a) * r * 0.6);
-    j.add(leg);
-    legs.push(leg);
-  }
-  j.position.set(x, y, z);
-  g.add(j);
-  anim.push((dt, t) => {
-    j.position.y = y + Math.sin(t * 1.3 + ph) * 0.9;
-    const p = 1 + Math.sin(t * 2.6 + ph) * 0.08;
-    j.scale.set(p, 2 - p, p);
-    for (const [k, l] of legs.entries()) l.rotation.z = Math.sin(t * 2 + ph + k) * 0.18;
-  });
-}
-
-function abyss(ctx) {
-  const { v, gl, W, L, T } = ctx;
-  // a dark sea-floor patch with glowing pebbles
-  v.box(0, 0, 0, W * 2 + 12, 0.1, L * 2 + 12, '#14203a');
-  for (let k = 0; k < 14; k++) {
-    const a = k * 2.4, rr = 0.5 + (k % 3) * 0.3;
-    gl.box(Math.cos(a) * (W + 4 + (k % 3)), 0.1, Math.sin(a) * (L + 3) * 0.9, rr, 0.25, rr, k % 2 ? '#5af0ff' : '#c87aff');
-  }
-  // eight tentacles rising round it, their tips curling in over it or out away from it
-  for (const s of [-1, 1]) {
-    for (const [k, z] of [-L + 1, -L / 3, L / 3, L - 1.5].entries()) {
-      const inward = (k + (s > 0 ? 1 : 0)) % 2 === 0;
-      const h = (inward ? 10 : 12) + ((k * 7 + (s > 0 ? 3 : 0)) % 5) * 0.9;
-      const toBelt = s > 0 ? Math.PI : 0;
-      tentacle(v, gl, s * (W + 2.6), z, h, inward ? toBelt : toBelt + Math.PI, 3.8 + (k % 2) * 0.8);
-    }
-  }
-  // jellyfish floating on both sides
-  for (const s of [-1, 1]) {
-    jellyfish(ctx, s * (W + 6.5), T + 8.5, -L * 0.45, 2.0, s > 0 ? '#5af0ff' : '#c87aff', s);
-    jellyfish(ctx, s * (W + 6), T + 11.5, L * 0.4, 1.6, s > 0 ? '#c87aff' : '#5af0ff', s + 2);
-  }
-}
-
-// a stone pillar: base, shaft of rough blocks with moss, capital
-function stonePillar(v, x, z, H) {
-  const ST = ['#9a958a', '#8a8578', '#a8a294', '#7e796e'];
-  v.box(x, 0, z, 3.4, 1.2, 3.4, '#7e796e');
-  v.box(x, 1.2, z, 3.0, 0.5, 3.0, '#a8a294');
-  let y = 1.7, k = 0;
-  while (y < H - 1.4) {
-    const h = Math.min(2, H - 1.4 - y);
-    v.box(x, y, z, 2.4 + (k % 2) * 0.15, h, 2.4 + (k % 2) * 0.15, ST[k % ST.length]);
-    if (k % 3 === 1) v.box(x + 1.15, y + 0.2, z, 0.3, 0.9, 1.4, '#4a8a3a');
-    y += h; k++;
-  }
-  v.box(x, H - 1.4, z, 3.0, 0.5, 3.0, '#a8a294');
-  v.box(x, H - 0.9, z, 3.4, 0.9, 3.4, '#8a8578');
-}
-
-function temple(ctx) {
-  const { v, gl, g, W, L, anim, solids } = ctx;
-  // old stone tiles round it
-  v.box(0, 0, 0, W * 2 + 10, 0.1, L * 2 + 10, '#7a756a');
-  for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) v.box(s * (W + 3.6), 0.1, i * (L / 3.2), 2.4, 0.06, 2.4, i % 2 ? '#8a8578' : '#6e695e');
-  const H = 17, PX = W + 2.4, PZ = L - 1.2;
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    stonePillar(v, sx * PX, sz * PZ, H);
-    solids.push({ x: sx * PX, z: sz * PZ, r: 1.8 });
-    // a brazier on top of each
-    v.box(sx * PX, H, sz * PZ, 2.2, 0.8, 2.2, '#4a3a2a');
-    gl.box(sx * PX, H + 0.8, sz * PZ, 1.4, 1.2, 1.4, '#ff9a2a');
-    gl.box(sx * PX, H + 2.0, sz * PZ, 0.7, 0.9, 0.7, '#ffe14a');
-  }
-  // the beams along both sides and across the back, a lintel with a glowing rune over the front
-  for (const sx of [-1, 1]) v.box(sx * PX, H - 0.2, 0, 2.0, 1.6, PZ * 2 + 2.6, '#8a8578');
-  v.box(0, H - 0.2, -PZ, PX * 2 + 2.6, 1.6, 2.0, '#8a8578');
-  v.box(0, H - 0.2, PZ, PX * 2 + 2.6, 1.6, 2.0, '#8a8578');
-  gl.box(0, H + 0.1, PZ + 1.02, 3.2, 1.0, 0.06, '#ffb43a');
-  // lanterns hanging from the side beams, swinging a little
-  for (const sx of [-1, 1]) {
-    const lv = new Voxels(), lg = new Voxels();
-    for (const z of [-PZ * 0.62, 0, PZ * 0.62]) {
-      lv.box(0, -3.4, z, 0.15, 3.4, 0.15, '#2a2420');           // chain
-      lv.box(0, -3.9, z, 1.5, 0.5, 1.5, '#3a2a1a');             // lid
-      lv.box(0, -5.9, z, 1.3, 0.35, 1.3, '#3a2a1a');            // bottom
-      for (const [dx, dz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) lv.box(dx, -5.6, z + dz, 0.18, 1.75, 0.18, '#3a2a1a');
-      lg.box(0, -5.55, z, 1.0, 1.6, 1.0, '#ffb43a');            // the light
-      lg.box(0, -5.0, z, 0.5, 0.6, 0.5, '#fff2a8');
-      lv.box(0, -4.25, z, 1.7, 0.35, 1.7, '#5a3a1a');           // a red tassel ring
-      lv.box(0, -6.6, z, 0.3, 0.7, 0.3, '#c8281e');
-    }
-    const pivot = new THREE.Group();
-    pivot.position.set(sx * (PX - 1.6), H - 0.2, 0);
-    pivot.add(lv.mesh({ flat: true }));
-    pivot.add(lg.mesh({ material: glowMaterial(), castShadow: false, receiveShadow: false }));
-    g.add(pivot);
-    anim.push((dt, t) => { pivot.rotation.z = Math.sin(t * 1.4 + sx) * 0.06; pivot.rotation.x = Math.sin(t * 1.1 + sx * 2) * 0.03; });
-  }
-}
-
-// a car covered in diamonds, along Z with its middle at (x, z)
-function diamondCar(v, gl, x, z) {
-  const B = '#bfe8ff', B2 = '#9ad6f4', DK = '#1a2c48';
-  v.box(x, 0.8, z, 5.6, 1.2, 12.4, B2);                  // the floor pan
-  v.box(x, 1.6, z, 5.8, 1.6, 12, B);                     // the body
-  v.box(x, 3.2, z - 0.6, 5.0, 0.4, 7.2, B);              // the waist
-  v.box(x, 3.6, z - 0.9, 4.6, 1.8, 5.4, '#d8f4ff');      // the cabin
-  v.box(x, 5.4, z - 0.9, 4.2, 0.4, 4.8, B);              // the roof
-  for (const s of [-1, 1]) v.box(x + s * 2.32, 3.75, z - 0.9, 0.06, 1.4, 4.8, DK); // side windows
-  v.box(x, 3.75, z + 1.82, 4.0, 1.4, 0.06, DK);           // windscreen
-  v.box(x, 3.75, z - 3.62, 4.0, 1.4, 0.06, DK);
-  v.box(x, 1.4, z + 6.05, 5.2, 0.8, 0.3, '#e8f8ff');     // bumpers
-  v.box(x, 1.4, z - 6.05, 5.2, 0.8, 0.3, '#e8f8ff');
-  for (const s of [-1, 1]) {
-    gl.box(x + s * 1.9, 2.0, z + 6.02, 1.1, 0.6, 0.12, '#ffffff'); // headlights
-    gl.box(x + s * 1.9, 2.0, z - 6.02, 1.1, 0.6, 0.12, '#ff3a6a'); // tail lights
-    for (const wz of [-4, 4]) {
-      v.box(x + s * 2.75, 0, z + wz, 1.2, 2.6, 2.6, '#16181e');   // wheels
-      gl.box(x + s * 3.36, 0.8, z + wz, 0.08, 1.0, 1.0, '#5ae8ff'); // diamond rims
-    }
-  }
-  // diamonds set all over it
-  const DC = ['#ffffff', '#bff8ff', '#5ae8ff', '#ffb8f0'];
-  let k = 0;
-  // on the bonnet and the boot
-  for (const z0 of [z + 2.4, z - 5.6]) for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-    gl.box(x - 2.2 + (j * 4.4) / 3, 3.2, z0 + i * 0.8, 0.4, 0.4, 0.4, DC[k++ % DC.length], { rx: 0.78, ry: 0.78 });
-  }
-  for (let i = 0; i < 12; i++) for (const s of [-1, 1]) {
-    gl.box(x + s * 2.95, 1.9 + (i % 2) * 0.7, z - 5.4 + i * 0.98, 0.4, 0.4, 0.4, DC[(i + (s > 0 ? 1 : 0)) % DC.length], { rx: 0.78, ry: 0.78 });
-  }
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) gl.box(x - 1.4 + j * 1.4, 5.8, z - 2.9 + i * 0.8, 0.4, 0.4, 0.4, DC[(i + j) % DC.length], { rx: 0.78, ry: 0.78 });
-  // a big diamond on the bonnet
-  gl.box(x, 3.3, z + 4, 1.3, 1.3, 1.3, '#5ae8ff', { rx: 0.78, ry: 0.78 });
-}
-
-function crystalCluster(gl, v, x, z, s = 1) {
-  v.box(x, 0, z, 2.4 * s, 0.4, 2.4 * s, '#5a6a80');
-  gl.box(x, 0.3, z, 0.9 * s, 3.6 * s, 0.9 * s, '#8af4ff', { rz: 0.12 });
-  gl.box(x + 0.7 * s, 0.3, z + 0.3 * s, 0.6 * s, 2.4 * s, 0.6 * s, '#c8f8ff', { rz: -0.4 });
-  gl.box(x - 0.6 * s, 0.3, z - 0.2 * s, 0.6 * s, 2.0 * s, 0.6 * s, '#ffb8f0', { rx: 0.4 });
-}
-
-function diamond(ctx) {
-  const { v, gl, g, W, L, T, anim, mats, solids } = ctx;
-  v.box(0, 0, 0, W * 2 + 10, 0.1, L * 2 + 10, '#2a3a56');
-  v.box(0, 0, 0, W * 2 + 11, 0.06, L * 2 + 11, '#5ae8ff');
-  const cx = -(W + 6.8);
-  diamondCar(v, gl, cx, 0);
-  solids.push({ x0: cx - 3.4, x1: cx + 3.4, z0: -6.3, z1: 6.3 });
-  for (const [x, z, s] of [[W + 4, -L - 2, 1.2], [W + 4.5, L - 1, 1], [-W - 3, -L - 3.5, 1], [W + 5, 0, 0.8]]) crystalCluster(gl, v, x, z, s);
-  // big diamonds floating round it, turning
-  const mat = new THREE.MeshLambertMaterial({ color: '#bff8ff', emissive: '#3ac8ff', emissiveIntensity: 0.55, flatShading: true });
-  mats.push(mat);
-  const gems = [];
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2 + 0.4;
-    const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.4 + (k % 2) * 0.5, 0), mat);
-    m.scale.y = 1.5;
-    const x = Math.cos(a) * (W + 3.2), z = Math.sin(a) * (L + 2.5);
-    m.position.set(x, T + 9 + (k % 3), z);
-    g.add(m);
-    gems.push({ m, y: m.position.y, ph: k });
-  }
-  anim.push((dt, t) => { for (const gm of gems) { gm.m.rotation.y = t * 1.2 + gm.ph; gm.m.position.y = gm.y + Math.sin(t * 1.6 + gm.ph) * 0.7; } });
-}
-
-// a tesla pylon: a dark tapering tower ringed with gold, a glowing orb on top. Returns the orb's height.
-function pylon(v, gl, x, z, H) {
-  v.box(x, 0, z, 3.6, 1.0, 3.6, '#1a0e30');
-  let y = 1, w = 2.8, k = 0;
-  while (y < H) {
-    v.box(x, y, z, w, 2.4, w, k % 2 ? '#2a1458' : '#341a6a');
-    gl.box(x, y + 2.2, z, w + 0.35, 0.3, w + 0.35, '#ffd23a');
-    y += 2.4; w = Math.max(1.0, w - 0.25); k++;
-  }
-  gl.box(x, y, z, 0.5, 1.4, 0.5, '#ffd23a');
-  return y + 2.4;
-}
-
-function thunder(ctx) {
-  const { v, gl, g, W, L, T, anim, mats, solids } = ctx;
-  v.box(0, 0, 0, W * 2 + 12, 0.1, L * 2 + 12, '#1a0e30');
-  v.box(0, 0, 0, W * 2 + 13, 0.06, L * 2 + 13, '#ffd23a');
-  for (let k = 0; k < 10; k++) gl.box(((k % 5) - 2) * (W * 0.9), 0.1, (k < 5 ? -1 : 1) * (L + 4.5), 1.2, 0.08, 1.2, k % 2 ? '#c87aff' : '#ffd23a');
-  const PX = W + 3, PZ = L - 0.8, H = 17;
-  const orbs = [];
-  const orbMat = new THREE.MeshBasicMaterial({ color: '#e8c8ff', toneMapped: false });
-  const haloMat = new THREE.MeshBasicMaterial({ color: '#a86aff', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  mats.push(orbMat, haloMat);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const oy = pylon(v, gl, sx * PX, sz * PZ, H);
-    solids.push({ x: sx * PX, z: sz * PZ, r: 1.9 });
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 14, 10), orbMat);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(2.2, 14, 10), haloMat);
-    orb.position.set(sx * PX, oy, sz * PZ);
-    halo.position.copy(orb.position);
-    g.add(orb, halo);
-    orbs.push({ p: orb.position.clone(), halo });
-  }
-  // lightning: crossed ribbons along jagged paths between the orbs, redrawn many times a second
-  const ARCS = [[0, 1], [2, 3], [0, 2], [1, 3]], N = 10;
-  const pos = new Float32Array(ARCS.length * N * 2 * 4 * 3);
-  const idx = [];
-  for (let q = 0; q < ARCS.length * N * 2; q++) idx.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4 + 2, q * 4 + 1, q * 4 + 3);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  const boltMat = new THREE.MeshBasicMaterial({ color: '#e8d8ff', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  mats.push(boltMat);
-  const bolts = new THREE.Mesh(geo, boltMat);
-  bolts.frustumCulled = false;
-  g.add(bolts);
-  const pts = Array.from({ length: N + 1 }, () => new THREE.Vector3());
-  const zap = () => {
-    let o = 0;
-    for (const [a, b] of ARCS) {
-      const A = orbs[a].p, Bp = orbs[b].p;
-      for (let i = 0; i <= N; i++) {
-        const t = i / N, j = i === 0 || i === N ? 0 : 1.3;
-        pts[i].lerpVectors(A, Bp, t);
-        pts[i].x += (Math.random() - 0.5) * j; pts[i].y += (Math.random() - 0.5) * j * 1.4 - Math.sin(t * Math.PI) * 1.5; pts[i].z += (Math.random() - 0.5) * j;
-      }
-      for (let i = 0; i < N; i++) {
-        const p = pts[i], q = pts[i + 1], w = 0.22;
-        // one ribbon upright, one lying flat
-        for (const [dx, dy, dz] of [[0, w, 0], [w, 0, w]]) {
-          pos.set([p.x - dx, p.y - dy, p.z - dz, p.x + dx, p.y + dy, p.z + dz, q.x - dx, q.y - dy, q.z - dz, q.x + dx, q.y + dy, q.z + dz], o);
-          o += 12;
-        }
-      }
-    }
-    geo.attributes.position.needsUpdate = true;
-    geo.computeBoundingSphere();
+// Round the upgraded treadmill: a magic circle on its floor and a round wall of glowing runes standing
+// on it, and a little above the treadmill a floating ring of runes (two from the 4th upgrade on)
+// turning the other way, with shards of crystal circling round. All in the treadmill's own colour,
+// and grander every level. The walls are light: you walk through them. ctx.intro() makes them rise
+// out of the ground (when the treadmill has just been upgraded).
+function magicWalls(ctx, level) {
+  const { g, W, L, T, anim, mats, d } = ctx;
+  const col = d.bar;
+  const add = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false };
+  const mat = (extra) => { const m = new THREE.MeshBasicMaterial({ ...add, ...extra }); mats.push(m); return m; };
+  const RX = W + 3.5, RZ = L + 3;                // an oval that fits the treadmill (round, stretched)
+  const fx = new THREE.Group();
+  g.add(fx);
+  // a thin glowing line round an oval (rx by rz) at height y
+  const oval = (parent, rx, rz, y, th, m) => {
+    const pts = [];
+    for (let i = 0; i < 96; i++) { const a = (i / 96) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * rx, y, Math.sin(a) * rz)); }
+    const o = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 192, th, 5, true), m);
+    parent.add(o);
+    return o;
   };
-  zap();
-  let next = 0;
-  anim.push((dt, t) => {
-    next -= dt;
-    if (next <= 0) { zap(); next = 0.06 + Math.random() * 0.06; }
-    boltMat.opacity = 0.55 + Math.random() * 0.45;
-    for (const [k, o] of orbs.entries()) o.halo.scale.setScalar(1 + Math.sin(t * 6 + k) * 0.15);
-  });
-  // giant fans on both sides, spinning
-  const bladeMat = new THREE.MeshLambertMaterial({ color: '#2a1458' });
-  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffd23a', toneMapped: false });
-  mats.push(bladeMat, ringMat);
-  const fans = [];
-  for (const s of [-1, 1]) {
-    const fan = new THREE.Group();
-    fan.position.set(s * (W + 1.6), T + 4.2, 0);
-    fan.rotation.y = Math.PI / 2;
-    fan.add(new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.35, 8, 28), ringMat));
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.6, 12), bladeMat);
-    hub.rotation.x = Math.PI / 2;
-    fan.add(hub);
-    const blades = new THREE.Group();
-    for (let k = 0; k < 7; k++) {
-      const arm = new THREE.Group();
-      arm.rotation.z = (k / 7) * Math.PI * 2;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.3, 0.12), bladeMat);
-      b.position.y = 1.7; b.rotation.y = 0.5;
-      arm.add(b);
-      blades.add(arm);
+
+  // the magic circle on the floor
+  const circleM = mat({ map: magicCircleTexture(col, level), opacity: 0.95 });
+  circleM.map.center.set(0.5, 0.5);
+  const circle = new THREE.Mesh(new THREE.CircleGeometry(1, 72), circleM);
+  circle.rotation.x = -Math.PI / 2;
+  circle.scale.set(RX + 1.2, RZ + 1.2, 1);
+  circle.position.y = 0.14;
+  circle.renderOrder = 1;
+  fx.add(circle);
+
+  // the round wall on it
+  const wallH = 3.6 + level * 0.8;
+  const wallTex = runeWallTexture(col, level, 11 + level);
+  const around = Math.PI * (RX + RZ);
+  wallTex.repeat.x = Math.max(3, Math.round(around / (wallH * 4)));
+  const wallM = mat({ map: wallTex });
+  const wall = new THREE.Group();
+  const wallMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, wallH, 96, 1, true), wallM);
+  wallMesh.position.y = wallH / 2;
+  wallMesh.renderOrder = 2;
+  wall.add(wallMesh);
+  wallMesh.scale.set(RX, 1, RZ);
+  fx.add(wall);
+  // a ring of light at its foot, and one along its top
+  const edgeM = mat({ color: col });
+  oval(wall, RX, RZ, 0.15, 0.12, edgeM);
+  oval(wall, RX, RZ, wallH, 0.07, edgeM);
+  oval(wall, RX, RZ, wallH * 0.62, 0.04, edgeM);
+  // glowing rune posts round the wall (from the 2nd upgrade on), more every level
+  const posts = [];
+  if (level >= 2) {
+    const n = 2 + level * 2, postM = mat({ color: col, opacity: 0.9 });
+    const geo = new THREE.OctahedronGeometry(0.55, 0);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const p = new THREE.Mesh(geo, postM);
+      p.scale.set(1, 2.2, 1);
+      p.position.set(Math.cos(a) * RX, wallH + 1.2, Math.sin(a) * RZ);
+      fx.add(p);
+      posts.push({ p, ph: i * 1.3 });
     }
-    fan.add(blades);
-    g.add(fan);
-    fans.push(blades);
-    v.box(s * (W + 1.6), 0, 0, 1.2, T + 1.2, 1.2, '#2a1458'); // its stand
   }
-  anim.push((dt) => { for (const f of fans) f.rotation.z -= dt * 9; });
+
+  // the floating ring(s) a little over the treadmill, turning the other way
+  const rings = [];
+  for (let k = 0, n = level >= 4 ? 2 : 1; k < n; k++) {
+    const rx = W + 1.6 + k * 1.4, rz = L + 1.2 + k * 1.4, h = 1.3 + level * 0.22;
+    const tex = runeWallTexture(col, level, 101 + level * 7 + k, true);
+    tex.repeat.x = Math.max(3, Math.round((Math.PI * (rx + rz)) / (h * 4)));
+    const ring = new THREE.Group();
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, h, 96, 1, true), mat({ map: tex }));
+    band.renderOrder = 2;
+    ring.add(band);
+    band.scale.set(rx, 1, rz);
+    for (const y of [-h / 2, h / 2]) oval(ring, rx, rz, y, 0.06, edgeM);
+    const y = T + 7 + level * 0.35 + k * 2.4;
+    ring.position.y = y;
+    fx.add(ring);
+    rings.push({ ring, tex, y, dir: k % 2 ? 1 : -1, ph: k * 2 });
+  }
+
+  // crystal shards circling between the wall and the ring
+  const shards = [], shardM = mat({ color: '#ffffff', opacity: 0.95 });
+  const sGeo = new THREE.OctahedronGeometry(0.32, 0);
+  for (let i = 0, n = 6 + level * 3; i < n; i++) {
+    const m = new THREE.Mesh(sGeo, i % 3 ? edgeM : shardM);
+    m.scale.y = 1.8;
+    fx.add(m);
+    shards.push({ m, a: (i / n) * Math.PI * 2, y: wallH + 0.5 + (i % 4) * ((T + 6 - wallH) / 4), sp: 0.25 + (i % 3) * 0.12 });
+  }
+
+  // a beam of light rising out of the circle's heart (from the 3rd upgrade on)
+  if (level >= 3) {
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.4, 18 + level * 3, 24, 1, true), mat({ color: col, opacity: 0.16 }));
+    beam.position.set(0, (18 + level * 3) / 2, 0);
+    fx.add(beam);
+  }
+
+  // rising out of the ground when just upgraded
+  let rise = 1;
+  ctx.intro = () => { rise = 0; };
+  const speed = 1 + level * 0.25;
+  anim.push((dt, t) => {
+    if (rise < 1) {
+      rise = Math.min(1, rise + dt / 1.6);
+      const e = 1 - Math.pow(1 - rise, 3);
+      wall.scale.y = Math.max(0.01, e);
+      circle.scale.set((RX + 1.2) * (0.3 + 0.7 * e), (RZ + 1.2) * (0.3 + 0.7 * e), 1);
+      circleM.opacity = 0.95 + (1 - e) * 2;
+    }
+    const e = 1 - Math.pow(1 - rise, 3);
+    circleM.map.rotation += dt * 0.12 * speed;
+    wallTex.offset.x += dt * 0.025 * speed;
+    wallM.opacity = 0.8 + Math.sin(t * 2.2) * 0.2;
+    for (const r of rings) {
+      r.tex.offset.x -= dt * 0.06 * speed * r.dir;
+      r.ring.position.y = r.y * e + Math.sin(t * 1.4 + r.ph) * 0.35;
+      r.ring.visible = e > 0.05;
+    }
+    for (const s of shards) {
+      s.a += dt * s.sp * speed;
+      s.m.position.set(Math.cos(s.a) * (RX - 0.6), s.y * e + Math.sin(t * 2 + s.a * 3) * 0.4, Math.sin(s.a) * (RZ - 0.6));
+      s.m.rotation.y += dt * 3;
+    }
+    for (const p of posts) { p.p.position.y = (wallH + 1.2) * e + Math.sin(t * 1.8 + p.ph) * 0.3; p.p.rotation.y += dt * 1.5; }
+  });
 }
 
-const DECOR = [null, coconut, abyss, temple, diamond, thunder];
 
 // ---------------------------------------------------------------- the treadmill
 
@@ -613,7 +498,7 @@ export function buildTreadmill(level = 0) {
   const ctx = { v, gl, g, W, L, T, anim, mats, solids, d };
   let display = null;
   if (level >= 1) {
-    DECOR[level](ctx);
+    magicWalls(ctx, level);
     // neon light spilling out under it
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(W * 2 + 4, L * 2 + 4), basic(d.bar, { transparent: true, opacity: 0.3 + level * 0.05, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.rotation.x = -Math.PI / 2;
@@ -671,6 +556,7 @@ export function buildTreadmill(level = 0) {
   g.userData.size = size;
   g.userData.screen = screenTex;
   g.userData.solids = solids;
+  g.userData.intro = () => ctx.intro?.(); // (just upgraded: the magic walls rise out of the ground)
   g.userData.update = (dt, running, calm = false) => {
     clock += dt;
     beltSpeed += ((running ? 3.2 : 0.4) - beltSpeed) * Math.min(1, dt * 3);

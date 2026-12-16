@@ -2,7 +2,8 @@
 // message on the screen, then keeps guiding them by their Speed for as long as they play.
 //
 // The tutorial (saved, so it only runs once):
-//   0  go to a box on Stage 1 (the first stage of the track) and hold E: it goes up over your head
+//   0  go to the nearest egg on the track that your Speed is enough for and hold E: it goes up over
+//      your head
 //   1  carry it back to the Safe Zone (it stays on your head), then in your base tap to place it:
 //      it goes down in your frame
 //   2  while it grows (GROW_SECS, 30 seconds) visit the Phone Shop (its window opens)
@@ -123,8 +124,8 @@ export class Guide {
   // the messages for carrying an egg home, and placing it
   carryMsg() {
     const h = this.hunt, p = h.pos;
-    if (h.carry?.safe && h.inMyPen(p.x, p.z, -3)) return { target: this.frameSpot(), msg: { text: 'Tap to place your egg! 👆', sub: 'Tap in your frame (or press E)', key: 'E' } };
-    if (h.carry?.safe) return { target: this.frameSpot(), msg: { text: 'Take your egg to your base! 🥚', sub: 'Follow the arrows, then tap to place it' } };
+    if (h.carry?.safe && h.inMyPen(p.x, p.z, -3)) return { target: this.frameSpot(), msg: { text: 'Hold E to place your egg! 👆', sub: 'Or click / tap a spot in your frame', key: 'E' } };
+    if (h.carry?.safe) return { target: this.frameSpot(), msg: { text: 'Take your egg to your base! 🥚', sub: 'Follow the arrows, then hold E or click in your frame' } };
     if (h.carry) return { target: this.frameSpot(), msg: { text: 'Run back to the Safe Zone! 🏠', sub: !h.chase ? 'Follow the arrows home' : h.chase.strong ? 'Keep running! If you stop, the protector hits you' : 'The protector is faster than you, RUN!' } };
     if (h.held && h.inMyPen(p.x, p.z, -3)) return { target: this.frameSpot(), msg: { text: 'Hold E to place your egg!', sub: 'It goes down in your frame', key: 'E' } };
     if (h.inMyPen(p.x, p.z, 2)) return { target: null, msg: { text: 'Tap your egg in the slot below! 👇', sub: 'It comes into your hands' } };
@@ -144,9 +145,9 @@ export class Guide {
     let target = null, msg = null;
 
     switch (this.step) {
-      case 0: { // to a Stage 1 box, and steal it
+      case 0: { // to the nearest egg your Speed is enough for, and steal it
         if (h.carry) { this.step = 1; this.placedAt = h.placed.length; break; }
-        const b = this.pick(this.boxes(1));
+        const b = this.pick(this.boxes().filter((x) => x.zone.id === 1 || h.stats.strength >= need(x.zone)));
         if (b) { target = this.boxTarget(b); msg = this.stealMsg(b); }
         else msg = { text: 'The boxes are coming back… wait a moment' };
         break;
@@ -159,7 +160,8 @@ export class Guide {
       }
       case 2: case 3: { // the shops while the box grows
         const kind = this.step === 2 ? 'gems' : 'trails';
-        if (h.atShop[kind]) { this.step += 1; break; }
+        const open = this.hunt.ui.get().popup;
+        if (h.atShop[kind] || open === (kind === 'gems' ? 'shop' : 'trails')) { this.step += 1; break; }
         target = this.shop(kind === 'gems' ? PLAZA.hammerShop : PLAZA.auraShop);
         const g = this.growingBox();
         const secs = g ? Math.max(0, Math.ceil((g.readyAt - Date.now()) / 1000)) : 0;

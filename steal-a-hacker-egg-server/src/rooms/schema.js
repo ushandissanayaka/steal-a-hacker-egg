@@ -14,12 +14,14 @@ export class PlayerState extends Schema {
     this.penLevel = 1; // their frame's level (how high it stands, its colours)
     this.bell = 0;     // their treadmill's level
     this.gear = 'starter|'; // "hammer|aura": the hammer in their hand and the aura they wear
+    this.uid = '';     // their Boxity account id ('' for a guest): Boxity chat names a sender by it
   }
 }
 defineTypes(PlayerState, {
   name: 'string', pfp: 'string', plot: 'number',
   x: 'number', y: 'number', z: 'number', ry: 'number', anim: 'string',
   look: 'string', pets: 'string', penLevel: 'number', bell: 'number', gear: 'string',
+  uid: 'string',
 });
 
 export class RoomState extends Schema {

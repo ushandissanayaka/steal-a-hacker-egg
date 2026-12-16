@@ -36,4 +36,18 @@ gameplayAds: false
 - **Events.** The server declares knobs (`src/game/events.js`): coinsMultiplier, speedMultiplier, weather,
   lightIntensity, moveSpeed, jumpPower, gravity; polls the live values and sends them to every room ('knobs').
   The economy runs in the client, so the client applies the cash / Speed multipliers to what it earns.
+- **Achievements.** 26 achievements (`src/shared/achievements.js`, the same file in client and server): eggs stolen,
+  hatched and placed, hackers found, Speed, money earned, income, base level, shop, spins, Christmas quests, time played.
+  The save carries lifetime counters (`life`); the SERVER works out what is unlocked from each save and keeps it in the
+  profile (`ach`), so it never trusts a client's list and achievements follow the account to every device (and from a
+  guest into the account on sign-in). Signed-in players also get each one as a Boxity Game Ribbon (badge): the server
+  declares them on start (`src/game/badges.js`, retried every 30 s), calls `owned` on join and awards new ones in
+  batches. The client shows an "Achievement unlocked!" banner and an Achievements window (the Awards button).
+- **Game stats.** `src/game/statReporter.js` reports Speed, cash, income, eggs stolen / hatched, hackers found,
+  achievements and time played to the player's Boxity profile every 60 s (signed-in players only).
+- **Emotes, chat, Reset Character.** Emotes play on your character and are sent to the room (`emote`); Boxity chat
+  messages show as a bubble over the sender's name tag (the room shares each player's Boxity account id, `uid`);
+  Boxity's "Reset Character" (`respawn_request`) takes you back to your base.
+- **Settings.** graphics_quality caps the auto quality, camera_sensitivity sets the camera, show_fps shows an FPS box,
+  enable_chat turns chat bubbles on or off; the volumes drive the music and sounds.
 - **Game Store: not used.** Nothing is sold for Gems; every shop item is bought with in-game cash.

@@ -54,9 +54,9 @@ html.touch .game-title { white-space: normal; text-align: center; width: max-con
 html.touch.portrait .h3-left { top: calc(var(--top) + 150px * var(--ui)); }
 html.touch.portrait .h3-right { top: calc(var(--top) + 150px * var(--ui)); }
 /* your Speed and cash: under the left column, clear of the joystick */
-html.touch.portrait .h3-stats { top: calc(var(--top) + 150px * var(--ui) + 196px * var(--ui)); bottom: auto; transform-origin: 0 0; }
+html.touch.portrait .h3-stats { top: calc(var(--top) + 150px * var(--ui) + 214px * var(--ui)); bottom: auto; transform-origin: 0 0; }
 /* the day / night time: under your Speed and cash (the right side is E and Jump lower down) */
-html.touch.portrait .h3-night { top: calc(var(--top) + 150px * var(--ui) + 300px * var(--ui)); bottom: auto; left: var(--edge-l); right: auto; transform-origin: 0 0; }
+html.touch.portrait .h3-night { top: calc(var(--top) + 150px * var(--ui) + 318px * var(--ui)); bottom: auto; left: var(--edge-l); right: auto; transform-origin: 0 0; }
 /* a side panel (Growing Eggs, Active): across the screen beside the right column; the left column
    and your stats step aside for it */
 html.touch.portrait .h3-side { top: calc(var(--top) + 150px * var(--ui)); right: calc(var(--edge-r) + 110px * var(--ui)); }
@@ -121,3 +121,23 @@ html.touch.portrait .guard-say { top: 58%; max-width: calc((var(--vw, 100vw) - 2
 html.touch.portrait .chased { top: 66%; font-size: 17px; white-space: normal; text-align: center; width: max-content; max-width: calc((var(--vw, 100vw) - 24px) / var(--ui)); }
 .chased { max-width: calc((var(--vw, 100vw) - 24px) / var(--ui)); white-space: normal; text-align: center; }
 .hud.pop-open .guard-say { visibility: hidden; }
+
+/* the Achievements window fits the screen like the others */
+.h3-pop.ach { width: min(560px, calc((var(--vw, 100vw) - 34px) / var(--pop3, 1))); }
+.h3-pop.ach .h3-ach-list { max-height: calc(var(--vh, 100vh) * 0.52 / var(--pop3, 1)); }
+html.touch .fps-box { bottom: auto; top: calc(var(--top, 10px) + 2px); }
+
+/* four side buttons (Shop, Index, Trade, Awards): a little shorter on an upright phone, and two by two
+   on a phone on its side, so they stay clear of your stats and the joystick */
+html.touch.portrait .h3-left { gap: 8px; }
+html.touch.portrait .h3-btn { height: 42px; font-size: 19px; }
+html.touch.landscape .h3-left { display: grid; grid-template-columns: repeat(2, auto); gap: 8px; align-items: start; }
+html.touch.landscape .h3-left .h3-slow { grid-column: 1 / -1; }
+html.touch.landscape .h3-btn { width: 136px; height: 44px; font-size: 18px; }
+@media (max-height: 560px) {
+  html:not(.touch) .h3-left { display: grid; grid-template-columns: repeat(2, auto); gap: 8px; align-items: start; }
+  html:not(.touch) .h3-left .h3-slow { grid-column: 1 / -1; }
+}
+/* the side buttons two by two are wider: the game's name keeps clear of them */
+html.touch.landscape .game-title { max-width: calc((var(--vw, 100vw) - 2 * 300px * var(--ui)) / var(--ui)); }
+html.touch.landscape .game-title h1 { font-size: 30px; }

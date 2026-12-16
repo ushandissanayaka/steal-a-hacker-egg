@@ -22,6 +22,7 @@ import { CashStackIcon, SpeedShoeIcon, GiftIcon } from './art.jsx';
 import { CookieIcon, CloverCoin, MoneyBag, SafeIcon } from './art2.jsx';
 import { uiStore } from './store.js';
 import './hud3.css';
+import { ACHIEVEMENT_BY_KEY } from '../shared/achievements.js';
 
 const short = (n) => formatMoney(Math.max(0, n || 0)).slice(1);
 const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -51,6 +52,18 @@ function BookIcon() {
       <path d="M8 37 Q8 40 11 40 H35 V34" fill="#d8e8f4" stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
       <path d="M8 4 V37" stroke={INK} strokeWidth="2.8" />
       <path d="M15 12 H29 M15 18 H26" stroke="#3aa0e8" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// a gold trophy cup (the Achievements button)
+function TrophyIcon() {
+  return (
+    <svg viewBox="0 0 44 40" className="h3-ico">
+      <path d="M12 4 H32 V14 C32 22 27 26 22 26 C17 26 12 22 12 14 Z" fill="#ffd23a" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M12 8 H5 C5 16 9 18 13 18 M32 8 H39 C39 16 35 18 31 18" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+      <path d="M19 26 H25 V31 H19 Z M13 31 H31 V37 H13 Z" fill="#f0a21a" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M17 7 V15" stroke="#fff6c0" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }
@@ -219,6 +232,7 @@ export function HudLeft({ ui, onSlowMode }) {
       <SideBtn kind="shop" icon={<CartIcon />} label="Shop" onClick={() => tog('shop')} active={ui.popup === 'shop'} />
       <SideBtn kind="index" icon={<BookIcon />} label="Index" badge={ui.econ?.dexUnclaimed} onClick={() => tog('index')} active={ui.popup === 'index'} />
       <SideBtn kind="trade" icon={<SwapIcon />} label="Trade" onClick={() => tog('trade')} active={ui.popup === 'trade'} />
+      <SideBtn kind="awards" icon={<TrophyIcon />} label="Awards" onClick={() => tog('achievements')} active={ui.popup === 'achievements'} />
     </div>
   );
 }
@@ -693,6 +707,52 @@ export function FreeEgg({ ui, act, onClose }) {
 }
 
 // ================================================================== TRADE
+
+// ---------------------------------------------------------------- ACHIEVEMENTS
+// Every achievement with its progress. They are saved with your progress on the server (they stay with
+// your account on every device), and a signed-in player gets each one as a Boxity Ribbon too.
+const RARITY = {
+  common: ['#c8ccd8', 'Common'], uncommon: ['#5ff04a', 'Uncommon'], rare: ['#3ab0ff', 'Rare'],
+  epic: ['#c05aff', 'Epic'], legendary: ['#ffb21a', 'Legendary'],
+};
+export function Achievements({ ui, onClose }) {
+  const a = ui.achievements || { list: [], got: 0, total: 0 };
+  const [tab, setTab] = useState('all');
+  const rows = a.list.filter((r) => (tab === 'got' ? r.got : tab === 'todo' ? !r.got : true))
+    .sort((x, y) => (x.got === y.got ? (y.have / y.need) - (x.have / x.need) : x.got ? -1 : 1));
+  return (
+    <Pop title="ACHIEVEMENTS" onClose={onClose} className="ach">
+      <div className="h3-ach-top">
+        <span className="h3-ach-total"><b>{a.got} / {a.total}</b><i style={{ width: `${a.total ? (a.got / a.total) * 100 : 0}%` }} /></span>
+        <div className="h3-ach-tabs">
+          {[['all', 'All'], ['todo', 'To do'], ['got', 'Unlocked']].map(([k, t]) => (
+            <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{t}</b></button>
+          ))}
+        </div>
+      </div>
+      <div className="h3-ach-list h3-body">
+        {!rows.length && <small className="h3-side-empty">Nothing here yet. Go steal some eggs!</small>}
+        {rows.map((r) => {
+          const d = ACHIEVEMENT_BY_KEY[r.key];
+          if (!d) return null;
+          const [color, rarity] = RARITY[d.rarity] || RARITY.common;
+          return (
+            <div key={r.key} className={`h3-ach-row ${r.got ? 'got' : ''}`} style={{ '--rc': color }}>
+              <i className="h3-ach-ico">{d.icon}</i>
+              <div className="h3-ach-mid">
+                <b>{d.name} <small>{rarity}</small></b>
+                <small>{d.desc}</small>
+                {!r.got && <span className="h3-ach-bar"><i style={{ width: `${(r.have / r.need) * 100}%` }} /><em>{fmt(r.have)} / {fmt(r.need)}</em></span>}
+              </div>
+              {r.got && <b className="h3-ach-done">✔</b>}
+            </div>
+          );
+        })}
+      </div>
+      <small className="h3-ach-note">Saved with your progress. Signed-in players also get them as Ribbons on their Boxity profile.</small>
+    </Pop>
+  );
+}
 
 export function Trade({ ui, onClose }) {
   const others = (ui.players || []).filter((p) => !p.me);

@@ -487,6 +487,7 @@ const methods = {
 
   questAdd(id, amount) {
     if (!amount) return;
+    this.lifeAdd(id, amount); // the lifetime counters behind the achievements
     let changed = false;
     for (const q of [...this.event.daily, ...this.event.weekly]) {
       if (q.id !== id || q.claimed || q.have >= q.n) continue;
@@ -502,6 +503,7 @@ const methods = {
     const q = this.event[list]?.[i];
     if (!q || q.claimed || q.have < q.n) return;
     q.claimed = true;
+    this.lifeAdd('quests', 1);
     this.event.cookies += q.cookies;
     sound.coins(6);
     this.toast(`+${q.cookies} Cookies!`, '#ffb45a');
@@ -567,6 +569,7 @@ const methods = {
     this.questAdd('play', dt / 60);
     this.freeEggT = (this.freeEggT || 0) + dt;
     this.questAdd('earn', (this.stats.income || 0) * dt);
+    this.achTick(dt);
     this.extraT = (this.extraT || 0) - dt;
     if (this.extraT <= 0) {
       this.extraT = 0.5;

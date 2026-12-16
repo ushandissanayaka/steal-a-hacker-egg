@@ -358,6 +358,7 @@ export class Pens {
   setTreadmill(i, level) {
     const pen = this.pens[i];
     if (!pen || pen.treadLevel === level) return;
+    const upgraded = pen.treadLevel != null && level > pen.treadLevel;
     pen.treadLevel = level;
     if (pen.treadmill) { this.scene.remove(pen.treadmill); pen.treadmill.userData.dispose(); }
     this.physics.remove(pen.treadPhys);
@@ -371,6 +372,7 @@ export class Pens {
     t.rotation.y = pen.yaw;
     this.scene.add(t);
     pen.treadmill = t;
+    if (upgraded) t.userData.intro?.();
     // the belt to stand on (plots turn by quarter turns, so it is a box along x or z)
     const along = Math.abs(Math.sin(pen.yaw)) > 0.5;
     const hx = along ? size.halfL : size.halfW, hz = along ? size.halfW : size.halfL;

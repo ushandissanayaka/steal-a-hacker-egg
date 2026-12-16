@@ -16,6 +16,8 @@ import { initProfiles, flushProfiles } from './game/profiles.js';
 import { flushScores } from './game/leaderboardReporter.js';
 import { installRoomReporter } from './legion-room-reporter.js';
 import { startEvents } from './game/events.js';
+import { startBadges, flushBadges } from './game/badges.js';
+import { flushStats } from './game/statReporter.js';
 
 const PORT = Number(process.env.PORT || 2567);
 const origins = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -36,14 +38,16 @@ await gameServer.listen(PORT);
 console.log(`[server] listening on ${PORT}`);
 const stopReporting = installRoomReporter(); // "Playing now" and Open Rooms on the game page
 startEvents(); // Boxity events: declare the knobs, then keep the live values (sent to every room)
+const stopBadges = startBadges(); // the achievements as Boxity Game Ribbons (badges)
 
 let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
   stopReporting();
+  stopBadges();
   console.log('[server] saving everything before stopping');
-  try { await flushProfiles(); await flushScores(); } catch (e) { console.error(e); }
+  try { await flushProfiles(); await flushScores(); await flushStats(); await flushBadges(); } catch (e) { console.error(e); }
   try { await gameServer.gracefullyShutdown(false); } catch {}
   process.exit(0);
 }
