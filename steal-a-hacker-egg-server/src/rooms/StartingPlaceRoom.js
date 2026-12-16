@@ -12,6 +12,12 @@ import { knobValues, liveEvents, onKnobsChange } from '../game/events.js';
 import { loadForPlayer, saveProfile, cleanSave } from '../game/profiles.js';
 import { reportScores } from '../game/leaderboardReporter.js';
 import { recordScore, boards } from '../game/leaderboard.js';
+import { newlyUnlocked } from '../shared/achievements.js';
+import { awardBadges, playerJoined } from '../game/badges.js';
+import { recordStats } from '../game/statReporter.js';
+
+// a Boxity emote's catalogue id
+const EMOTE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
 
 const BOARD_EVERY = 60; // seconds between leaderboard updates (the boards count down to it)
 // A player whose connection drops (a weak signal, the tab asleep, a network switch) keeps their seat
@@ -20,6 +26,8 @@ const BOARD_EVERY = 60; // seconds between leaderboard updates (the boards count
 const RECONNECT_SECONDS = 60;
 // A player who comes back to this room later gets the frame they had, if it is still free.
 const PLOT_MEMORY_MS = 30 * 60 * 1000;
+// ...and nobody else is given it for this long after they dropped out (unless the room is full)
+const PLOT_RESERVE_MS = 5 * 60 * 1000;
 
 const short = (v, n) => String(v ?? '').slice(0, n);
 // a player's look (JSON of their Boxity equipped ids) with the outfit key Boxity verified for them
@@ -92,10 +100,23 @@ export class StartingPlaceRoom extends Room {
         let profile = null;
         try { profile = await loadForPlayer(who); } catch (err) { console.warn('[room] could not load a save:', err?.message || err); }
         if (!this.state.players.has(client.sessionId)) return;
+        who.ach = { ...(profile?.ach || {}) };
+        p.uid = who.key.replace(/^legion_/, '').split('#')[0];
         client.send('welcome', { plot: p.plot, profile, account: true, name: p.name, switched: true });
+        playerJoined(who.key, who.ach);
         if (profile) recordScore(who.key, p.name, profile);
         this.sendBoards(client);
       } catch (err) { console.warn('[room] auth switch failed:', err?.message || err); }
+    });
+
+    // a Boxity emote the player plays: shown on their character for everyone else (2 a second at most)
+    this.emoteAt = new Map();
+    this.onMessage('emote', (client, id) => {
+      if (typeof id !== 'string' || !EMOTE_ID.test(id)) return;
+      const now = Date.now();
+      if (now - (this.emoteAt.get(client.sessionId) || 0) < 500) return;
+      this.emoteAt.set(client.sessionId, now);
+      this.broadcast('emote', { id: client.sessionId, emote: id }, { except: client });
     });
 
     // ping: sent straight back, so the client can measure its round trip (its signal)
@@ -105,6 +126,17 @@ export class StartingPlaceRoom extends Room {
         const who = this.who.get(client.sessionId);
         const clean = cleanSave(data);
         if (!who || !clean) return;
+        // the achievements are the server's: worked out here from the save, never taken from the client
+        who.ach ??= {};
+        const fresh = newlyUnlocked(clean, who.ach);
+        const now = Date.now();
+        for (const k of fresh) who.ach[k] = now;
+        clean.ach = { ...who.ach };
+        if (fresh.length) {
+          client.send('ach', { ach: clean.ach, fresh });
+          awardBadges(who.key, fresh);
+        }
+        recordStats(who.key, clean);
         saveProfile(who.key, clean);
         reportScores(who.key, clean);
         recordScore(who.key, this.state.players.get(client.sessionId)?.name, clean);
@@ -127,18 +159,30 @@ export class StartingPlaceRoom extends Room {
     const want = Number.isInteger(options?.wantPlot) && options.wantPlot >= 0 && options.wantPlot < MAX_CLIENTS ? options.wantPlot : -1;
     if (had && Date.now() - had.at < PLOT_MEMORY_MS && !taken.has(had.plot)) plot = had.plot;
     else if (want >= 0 && !taken.has(want)) plot = want; // coming from another room (a server restart): the same spot
-    else while (taken.has(plot)) plot++;
+    else {
+      // a frame whose player dropped out a short while ago is kept for them (they are on their way
+      // back): a newcomer gets it only when every other frame is taken
+      const now = Date.now();
+      const kept = new Set([...(this.plotOf || new Map())].filter(([k, v]) => k !== who.key && now - v.at < PLOT_RESERVE_MS).map(([, v]) => v.plot));
+      plot = -1;
+      for (let i = 0; i < MAX_CLIENTS; i++) if (!taken.has(i) && !kept.has(i)) { plot = i; break; }
+      if (plot < 0) { plot = 0; while (taken.has(plot)) plot++; }
+    }
     const p = new PlayerState();
     p.plot = plot;
     p.name = who.name || short(options?.name, 24) || 'Player';
     p.pfp = short(options?.pfp, 400);
     p.look = withOutfit(short(options?.look, 2000), who.outfitKey); // the verified outfit key wins
+    // their Boxity account id (Boxity chat names a message's sender by it); '' for a guest
+    p.uid = who.account ? who.key.replace(/^legion_/, '').split('#')[0] : '';
     this.state.players.set(client.sessionId, p);
     // a database hiccup must not throw here: an error in onJoin closes the player's connection
     let profile = null;
     try { profile = await loadForPlayer(who); } catch (err) { console.warn('[room] could not load a save:', err?.message || err); }
     if (!this.state.players.has(client.sessionId)) return; // they left while it loaded
+    who.ach = { ...(profile?.ach || {}) };
     client.send('welcome', { plot, profile, account: who.account, name: p.name });
+    playerJoined(who.key, who.ach); // Boxity badges: counted, and any it is missing awarded
     client.send('knobs', { knobs: knobValues(), events: liveEvents() });
     if (profile) recordScore(who.key, p.name, profile);
     this.sendBoards(client);
@@ -165,5 +209,7 @@ export class StartingPlaceRoom extends Room {
     if (p && who) (this.plotOf ??= new Map()).set(who.key, { plot: p.plot, at: Date.now() });
     this.state.players.delete(client.sessionId);
     this.who.delete(client.sessionId);
+    this.zapAt.delete(client.sessionId);
+    this.emoteAt.delete(client.sessionId);
   }
 }

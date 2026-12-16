@@ -16,6 +16,17 @@ import { addGrassTuft } from './GardenDecor.js';
 import { makeTextPlane, makeBillboard, FONT_UI } from '../util/canvasText.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Guardian, part, partMat, joint, fitHeight, V } from '../util/stageKit.js';
+import { makeGlitchFx } from './GlitchFx.js';
+
+// the hacking glow round each stage's protector (its little glitching cubes and its light), by stage
+const KEEPER_GLOW = ['#3aff5a', '#3aff5a', '#ffd23a', '#ff5a3a', '#5aff9a', '#5ae8ff', '#ff7a1a', '#ffc85a', '#3ab0ff', '#ff6ad8', '#9aff3a', '#3aff5a', '#b05aff', '#ff3ad8'];
+// an egg's glow: its own colour made bright (a dull grey or sandy egg glows hacker green)
+export function brightGlow(hex) {
+  const c = new THREE.Color(hex || '#3aff5a'), hsl = {};
+  c.getHSL(hsl);
+  if (hsl.s < 0.25) return '#3aff5a';
+  return `#${c.setHSL(hsl.h, Math.max(0.85, hsl.s), 0.55).getHexString()}`;
+}
 
 const CELL = 4;          // one soil block, across
 const DIRT = ['#8a5a32', '#7e5230', '#93613a', '#86562f'];
@@ -601,6 +612,10 @@ function buildEgg(style, kind) {
   group.add(solid);
   if (out[1].pos.length) group.add(new THREE.Mesh(geo(out[1]), glowMaterial()));
   group.userData.egg = true;
+  // the hacking look: little cubes glitching round it and its highlight light
+  const fx = makeGlitchFx({ radius: EGG_R * 1.25, height: EGG_H * 1.15, color: brightGlow(kind.color), count: 16, size: 0.9 });
+  group.add(fx.root);
+  group.userData.glitch = fx;
   return group;
 }
 
@@ -2028,6 +2043,13 @@ export class PlatformKeeper extends Guardian {
     // (parts that light themselves, userData.glow, keep their own glow and are left out of this)
     this.body.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); if (!o.userData.glow) this.mats.push(o.material); } });
     fitHeight(this.root, height);
+    // the hacking look round it: little cubes glitching about it and its light (red while it chases)
+    {
+      const s = this.root.scale.y || 1;
+      const bb = new THREE.Box3().setFromObject(this.root), w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+      this.glitch = makeGlitchFx({ radius: (w * 0.62) / s, height: (height * 1.05) / s, color: KEEPER_GLOW[zone?.id % KEEPER_GLOW.length] || '#3aff5a', count: 30, size: (height * 0.06) / s });
+      this.root.add(this.glitch.root);
+    }
     // while it is angry it glows red itself (no ring or haze round it)
     this.angry = 0;
     this.root.position.set(this.pos.x, stage.y, this.pos.z);
@@ -2055,6 +2077,7 @@ export class PlatformKeeper extends Guardian {
     this.angry += (want - this.angry) * Math.min(1, dt * 4);
     const k = this.angry * (0.75 + 0.25 * Math.sin(time * 8));
     for (const m of this.mats) { m.emissive.setRGB(k * 0.85, 0, 0); }
+    this.glitch?.setHeat(this.angry);
   }
 
   pickTarget() {
@@ -3806,3 +3829,142 @@ Cow.prototype.animate = function animate(dt, time) {
   this.head.rotation.x = -this.strike * 0.6 + (this.hunted ? 0.25 : 0.2 + Math.sin(time * 0.6) * 0.04); // head down to charge
   this.body.position.y = Math.abs(Math.sin(this.phase * 4)) * 0.3 * walk;
 };
+
+// ------------------------------------------------------------------ the hackers that hatch
+// What comes out of an egg looks like the protectors (one of their eleven blocky characters), but in
+// colours of its own: the egg's roll gives every hacker a new colourway (r.color, r.body), and its
+// clothes, hats and details are recoloured to it, so no two eggs give the same look. Round it, the
+// same hacking look as the eggs and protectors: little glitching cubes and a light in its colour.
+// Same shape as Hackers.js buildHacker: a group r.height tall on y = 0 with userData.height / back /
+// phone, update(dt) (idle) and hop(k) (k 0..1 through a jump).
+
+const HATCH_STYLES = [
+  buildForestKeeper, buildYellowKeeper, buildRedKeeper, buildJungleKeeper, buildSnowKeeper, buildLavaKeeper,
+  buildDesertKeeper, buildOceanKeeper, buildBlossomKeeper, buildSwampKeeper, buildGlitchKeeper,
+];
+const RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Eternal', 'Divine'];
+
+function hatchRand(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+}
+// human skin stays as it is; every other coloured part takes the hacker's own colours
+const isSkin = (hsl) => hsl.h > 0.02 && hsl.h < 0.12 && hsl.s > 0.25 && hsl.s < 0.9 && hsl.l > 0.5 && hsl.l < 0.85;
+
+export function buildHatchedKeeper(r) {
+  const rand = hatchRand(`${r.key || r.variant}|${r.color}|${r.body}|${r.rarity}`); // (the same on every screen)
+  // half of them are women, half men: a woman is the forest keeper, or any other style with long hair
+  // (and a ponytail) added; a man is any style but the forest keeper's
+  const woman = rand() < 0.5;
+  const men = HATCH_STYLES.filter((s) => s !== buildForestKeeper);
+  const style = woman && rand() < 0.3 ? buildForestKeeper : men[Math.floor(rand() * men.length)];
+  const k = { body: new THREE.Group() };
+  style(k);
+
+  // its colours: the biggest coloured part (its clothes) turns the colour of r.color, and every other
+  // coloured part is turned round the colour wheel by the same amount (accents that stood out still
+  // stand out); some parts take the accent colour r.body instead
+  const main = new THREE.Color(r.color || '#3a8aff'), acc = new THREE.Color(r.body || '#ffd23a');
+  const mainHsl = {}, accHsl = {};
+  main.getHSL(mainHsl); acc.getHSL(accHsl);
+  const area = new Map();
+  k.body.traverse((o) => {
+    if (!o.isMesh || !o.material?.color) return;
+    const hsl = {}; o.material.color.getHSL(hsl);
+    if (hsl.s < 0.2 || isSkin(hsl)) return;
+    const p = o.geometry.parameters || {}, a = (p.width || 1) * (p.height || 1) + (p.height || 1) * (p.depth || 1);
+    const key = o.material.color.getHex();
+    area.set(key, (area.get(key) || 0) + a);
+  });
+  let biggest = null, best = -1;
+  for (const [hex, a] of area) if (a > best) { best = a; biggest = hex; }
+  const bigHsl = {};
+  new THREE.Color(biggest ?? 0x3a8aff).getHSL(bigHsl);
+  const turn = mainHsl.h - bigHsl.h;
+  const accentEvery = 2 + Math.floor(rand() * 3);
+  const mats = new Map();
+  let n = 0;
+  k.body.traverse((o) => {
+    if (!o.isMesh || !o.material?.color) return;
+    const src = o.material, hex = src.color.getHex();
+    if (!mats.has(hex)) {
+      const hsl = {}; src.color.getHSL(hsl);
+      const m = src.clone();
+      if (hex === biggest) m.color.copy(main);
+      else if (hsl.s >= 0.2 && !isSkin(hsl)) {
+        n++;
+        if (n % accentEvery === 0) m.color.setHSL(accHsl.h, Math.max(0.6, accHsl.s), Math.min(0.7, Math.max(0.35, hsl.l)));
+        else m.color.setHSL((hsl.h + turn + 1) % 1, Math.max(hsl.s, mainHsl.s * 0.8), hsl.l);
+      }
+      if (o.userData.glow && m.emissive) m.emissive.copy(m.color);
+      mats.set(hex, m);
+    }
+    o.material = mats.get(hex);
+  });
+
+  const rareIdx = Math.max(0, RARITIES.indexOf(r.rarity || 'Common'));
+  const U = 2, headTop = 2.0 * U;
+  if (woman && style !== buildForestKeeper && k.head) {
+    const HAIRS = [['#2a1a12', '#3a2418'], ['#6a3a1e', '#7e4826'], ['#e8c25a', '#f2d27a'], ['#b8542a', '#c8643a'], ['#1a1a22', '#2a2a36'], ['#ff7ab8', '#ff9ac8']];
+    const [h1, h2] = HAIRS[Math.floor(rand() * HAIRS.length)];
+    const h = k.head;
+    part(h, 1.4 * U, 1.5 * U, 0.3 * U, h1, V(0, 0.75 * U, -0.66 * U));                       // long hair down the back
+    for (const s of [-1, 1]) part(h, 0.24 * U, 1.3 * U, 0.7 * U, h2, V(s * 0.7 * U, 0.75 * U, 0)); // locks down each side
+    part(h, 0.5 * U, 1.1 * U, 0.4 * U, h1, V(0, 0.1 * U, -0.95 * U));                        // a ponytail
+    part(h, 0.4 * U, 0.16 * U, 0.42 * U, brightGlow(r.body || '#ff6a8a'), V(0, 0.72 * U, -0.95 * U)); // its hair tie
+    for (const s of [-1, 1]) part(h, 0.16 * U, 0.08 * U, 0.04, '#ff9a9a', V(s * 0.42 * U, 0.7 * U, 0.63 * U + 0.01)); // rosy cheeks
+  }
+  // eyes open (it is awake and happy to be out) and, from Secret up, glowing
+  for (const e of k.eyes || []) {
+    e.scale.y = 3.2;
+    if (rareIdx >= 6) e.material = new THREE.MeshBasicMaterial({ color: brightGlow(r.body || '#5affc8'), toneMapped: false });
+  }
+  // Mythic and up: a gold crown on top
+  if (rareIdx >= 5 && k.head) {
+    const crown = joint(k.head, V(0, headTop + (style === buildSwampKeeper ? 1.6 * U : style === buildYellowKeeper ? 0.3 * U : 0.15 * U), 0));
+    part(crown, 1.3 * U, 0.35 * U, 1.3 * U, '#ffd23a', V(0, 0.17 * U, 0), null, 0.3, { metalness: 0.6 });
+    for (const [x, z] of [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5], [0, 0.5], [0, -0.5]]) part(crown, 0.22 * U, 0.35 * U, 0.22 * U, '#ffd23a', V(x * U, 0.5 * U, z * U), null, 0.3, { metalness: 0.6 });
+    glowPart(crown, 0.22 * U, 0.22 * U, 0.06 * U, '#ff3a5a', V(0, 0.2 * U, 0.66 * U), 1);
+  }
+
+  const root = new THREE.Group();
+  const inner = new THREE.Group();
+  inner.add(k.body);
+  root.add(inner);
+  fitHeight(inner, r.height);
+  // the hacking look round it, in its colour; more cubes the rarer it is
+  const glow = brightGlow(r.color);
+  const fx = makeGlitchFx({ radius: r.height * 0.42, height: r.height * 1.05, color: glow, count: 14 + rareIdx * 3, size: r.height * 0.06 });
+  root.add(fx.root);
+
+  let t = rand() * 10, air = 0, hue = rand();
+  root.userData.height = r.height;
+  root.userData.back = r.height;
+  root.userData.phone = true;   // (the game's other code treats every hatched hacker alike through this flag)
+  root.userData.glitch = fx;
+  root.userData.update = (dt) => {
+    t += dt;
+    if (rareIdx >= 8) { hue = (hue + dt * 0.1) % 1; fx.setColor(`#${new THREE.Color().setHSL(hue, 0.9, 0.55).getHexString()}`); } // Divine: its light goes round the rainbow
+    k.glitches?.forEach((g, i) => { g.visible = Math.sin(t * (3 + i) + i * 2) > 0.3; });
+    if (k.bun) k.bun.rotation.z = Math.sin(t * 1.5) * 0.05;
+    if (air > 0 || !k.arms) return;
+    k.body.position.y = Math.sin(t * 2.2) * 0.06;
+    if (k.head) { k.head.rotation.y = Math.sin(t * 0.6) * 0.3; k.head.rotation.x = 0; }
+    const wave = Math.max(0, Math.sin(t * 0.7) - 0.75) * 4;              // now and then it waves
+    k.arms[1].rotation.z = 0.06 + wave * 2.4;
+    k.arms[1].rotation.x = Math.sin(t * 12) * 0.12 * wave;
+    k.arms[0].rotation.z = -0.06 - Math.sin(t * 1.3) * 0.04;
+    k.arms[0].rotation.x = Math.sin(t * 1.2) * 0.04;
+    for (const l of k.legs) l.rotation.x = 0;
+  };
+  // through a hop (k 0..1): arms fling up, legs tuck, then both come back for the landing
+  root.userData.hop = (kk) => {
+    air = kk > 0 && kk < 1 ? 1 : 0;
+    if (!k.arms) return;
+    const up = Math.sin(Math.min(1, Math.max(0, kk)) * Math.PI);
+    k.arms.forEach((a, i) => { const s = i ? 1 : -1; a.rotation.z = s * (0.06 + up * 2.6); a.rotation.x = 0; });
+    k.legs.forEach((l, i) => { l.rotation.x = up * (i ? 0.6 : -0.4); });
+  };
+  return root;
+}

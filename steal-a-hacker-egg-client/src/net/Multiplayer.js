@@ -13,6 +13,9 @@ import { buildLootBox, BOX_H } from '../game/entities/BlockStage.js';
 import { makeTextPlane } from '../game/util/canvasText.js';
 import { AuraFx } from '../game/entities/Aura.js';
 import { HAMMER_BY_ID, AURA_BY_ID } from '../game/systems/shopData.js';
+import { makeChatBubble, disposeChatBubble } from '../game/entities/ChatBubble.js';
+
+const BUBBLE_Y = 6.7; // a chat bubble's tail: just above the name tag (5.9)
 
 const LOCAL_SAVE = 'sase_save_v1';
 const SEND_EVERY = 0.1, SAVE_EVERY = 10;
@@ -50,6 +53,14 @@ export class Multiplayer {
       if (u) this.signIn();
     });
     window.addEventListener('beforeunload', () => this.save());
+    // Boxity chat: each player's latest message over their head (Boxity draws the chat box itself)
+    this.bubbles = new Map(); // root -> { sprite, t }
+    this.chatOn = true;
+    bloxity.onChat((m) => this.chat(m));
+    bloxity.onSettings((s) => {
+      this.chatOn = s.enable_chat !== 'false';
+      if (!this.chatOn) for (const root of [...this.bubbles.keys()]) this.dropBubble(root);
+    });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
   }
 
@@ -135,6 +146,10 @@ export class Multiplayer {
     // a rival hit you with a Shop tool (the Freeze Gun, the Ban Hammer, the bat)
     // Boxity events: the live knob values (the look, the rules and the reward multipliers)
     room.onMessage('knobs', (m) => this.game.applyKnobs?.(m?.knobs || {}, m?.events || []));
+    // the achievements the server unlocked and saved for us (it gives the Boxity badges too)
+    room.onMessage('ach', (m) => { if (m?.ach) this.game.hunt?.serverAch(m.ach, m.fresh); });
+    // another player played a Boxity emote
+    room.onMessage('emote', (m) => { if (m && typeof m.emote === 'string') this.others.get(m.id)?.avatar.playEmote(m.emote); });
     room.onMessage('zapped', (m) => { if (m && typeof m.kind === 'string') this.game.hunt?.zapped(m); });
     // someone else was hit: show it on them (the ice, the stars, the bonk)
     room.onMessage('zapfx', (m) => {
@@ -152,6 +167,7 @@ export class Multiplayer {
         hunt.loadProfile(profile);
         this.localAt = profile.savedAt || Date.now();
       } else if (!this.ready) this.offline(); // a new player here: anything saved in this browser comes along
+      if (profile?.ach) hunt.serverAch(profile.ach, []); // the achievements the server keeps for us
       this.ready = true;
       // players already here were shown before we knew which frame is ours: show their frames again
       for (const o of this.others.values()) { o.plot = -2; o.pets = null; }
@@ -189,7 +205,39 @@ export class Multiplayer {
     this.room.send('show', Object.fromEntries(changed));
   }
 
+  // a chat message: shown over the sender's head (our own too) for Boxity's bubbleSeconds
+  chat(m) {
+    if (!m || !this.chatOn) return;
+    let root = null;
+    if (m.isLocalPlayer) root = this.game.player?.root;
+    else {
+      const uid = String(m.userId || '').replace(/^legion_/, '');
+      for (const o of this.others.values()) if ((uid && o.uid === uid) || (!uid && o.name === m.username)) { root = o.root; break; }
+    }
+    if (!root) return;
+    this.dropBubble(root);
+    const sprite = makeChatBubble(bloxity.chatBubbleText(m));
+    sprite.position.y = BUBBLE_Y;
+    root.add(sprite);
+    this.bubbles.set(root, { sprite, t: bloxity.chatBubbleSeconds() });
+  }
+
+  dropBubble(root) {
+    const b = this.bubbles.get(root);
+    if (b) { disposeChatBubble(b.sprite); this.bubbles.delete(root); }
+  }
+
+  // a Boxity emote we play: everyone else in the room sees it on our character
+  emote(id) {
+    try { this.room?.send('emote', id); } catch {}
+  }
+
   update(dt) {
+    for (const [root, b] of this.bubbles) {
+      b.t -= dt;
+      b.sprite.material.opacity = Math.min(1, b.t / 0.4);
+      if (b.t <= 0) this.dropBubble(root);
+    }
     this.saveT -= dt;
     if (this.saveT <= 0) { this.saveT = SAVE_EVERY; this.save(); }
     const room = this.room;
@@ -264,6 +312,7 @@ export class Multiplayer {
     o.root.rotation.y += d * k;
     const speed = Math.min(60, Math.hypot(pos.x - prevX, pos.z - prevZ) / Math.max(dt, 1e-3));
     if (st.look !== o.look) { o.look = st.look; o.avatar.setLook(lookOf(st.look)); } // they changed their look
+    o.uid = st.uid || ''; // their Boxity account id (chat messages name their sender by it)
     o.avatar.anim = st.anim || 'idle';
     o.avatar.speed = speed;
     o.avatar.toolOut = true;
@@ -385,6 +434,7 @@ export class Multiplayer {
       const pen = this.game.world.pens.pens[o.plot];
       if (pen && o.plot !== this.game.hunt.penIndex) pen.label.visible = true;
     }
+    this.dropBubble(o.root);
     o.avatar.dispose?.();
     this.others.delete(id);
   }

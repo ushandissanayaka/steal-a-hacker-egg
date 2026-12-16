@@ -1,69 +1,110 @@
 // All the game's sound, made in the browser with the Web Audio API (no sound files to download, so
 // it starts instantly on any connection):
-//   music   Christmas music: Jingle Bells and Deck the Halls (public-domain carols) with sleigh bells,
-//           a glockenspiel melody, a bouncy bass, piano stabs, a warm pad and soft drums
+//   music   two Christmas tracks, both arranged from public-domain carols:
+//             "Merry Dash" (exploring): We Wish You a Merry Christmas (a quick waltz) and Joy to
+//             the World, at a lively 168 BPM, with sleigh bells, a glockenspiel melody, an
+//             oom-pah-pah bass, piano, a warm pad and soft drums
+//           "Sleigh Chase" (from the moment you steal an egg until the chase ends): God Rest Ye
+//             Merry Gentlemen in E minor at 184 BPM, with driving drums, a pulsing bass, string
+//             stabs, a lead and frantic sleigh bells
+//           setMusic('chase' | 'main') swaps between them with a quick crossfade
 //   hit     a heavy thump (a box starting to open)
 //   click   every UI button: a water-drop "bloop"
 //   coins   upgrades: a shower of coins being collected
-//   roar    the protector's roar when you steal one of its boxes, and its growl the whole time it
-//           chases you (louder the closer it gets), until the chase ends
+//   (roar / growl: the protector's old growl; no longer played, it shouts at you instead)
 // It follows Bloxity's master volume (the speaker button on the profile card) and music volume.
 // Browsers only allow sound after the player touches the page, so it starts on the first tap / key.
 
 import { bloxity } from '../../bloxity/bloxity.js';
 
-const BPM = 132;
-const STEP = 60 / BPM / 4;        // one 16th note
-const BAR = STEP * 16;
-
 // note number -> frequency (69 = A4)
 const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
-// "Snowy Heist": the game's Christmas music, arranged from three carols that are free for anyone to
-// use (all centuries old, in the public domain): Jingle Bells (its verse and chorus) and Deck the
-// Halls, in C major at a jolly 132 BPM, with sleigh bells, a glockenspiel melody, a bouncy bass, piano
-// stabs on the off-beats, a warm pad and soft drums. A round: verse, chorus, Deck the Halls, chorus.
-// Each bar of a melody is a list of [note, length in 16ths]; null = a rest.
+// chords: n = the notes of the chord (around middle C), b = its bass note
 const CHORDS = {
   C: { n: [60, 64, 67], b: 36 }, F: { n: [57, 60, 65], b: 41 }, G: { n: [55, 59, 62], b: 43 }, G7: { n: [55, 59, 65], b: 43 },
-  D7: { n: [54, 60, 62], b: 38 }, Dm: { n: [57, 62, 65], b: 38 },
+  D: { n: [57, 62, 66], b: 38 }, D7: { n: [54, 60, 62], b: 38 }, Dm: { n: [57, 62, 65], b: 38 },
+  A: { n: [57, 61, 64], b: 45 }, A7: { n: [55, 61, 64], b: 45 }, Am: { n: [57, 60, 64], b: 45 },
+  Em: { n: [55, 59, 64], b: 40 }, B7: { n: [57, 59, 63], b: 47 }, Bm: { n: [59, 62, 66], b: 47 },
 };
-const r4 = (a, b, c, d) => [[a, 4], [b, 4], [c, 4], [d, 4]];
-const JB_VERSE = {
-  name: 'verse',
-  chords: ['C', 'C', 'C', 'F', 'Dm', 'G', 'G7', 'C', 'C', 'C', 'C', 'F', 'Dm', 'G', 'G7', 'C'],
+
+// A section: steps = 16ths in a bar (12: a waltz in 3/4, 16: 4/4), its chords bar by bar, and its
+// melody bar by bar as [note, length in 16ths] (null = a rest).
+
+// ---- "Merry Dash" (exploring)
+
+// We Wish You a Merry Christmas, in G, as a quick waltz. Each line's first word is the last note of
+// the bar before (the pickup).
+const WISH_VERSE = {
+  name: 'wish', steps: 12,
+  chords: ['G', 'C', 'A7', 'D', 'B7', 'Em', 'D7', 'G'],
   mel: [
-    r4(67, 76, 74, 72), [[67, 12], [67, 2], [67, 2]], r4(67, 76, 74, 72), [[69, 16]],
-    r4(69, 77, 76, 74), [[71, 16]], r4(79, 79, 77, 74), [[76, 16]],
-    r4(67, 76, 74, 72), [[67, 12], [67, 4]], r4(67, 76, 74, 72), [[69, 12], [69, 4]],
-    r4(69, 77, 76, 74), r4(79, 79, 79, 79), r4(81, 79, 77, 74), [[72, 8], [79, 8]],
+    [[67, 4], [67, 2], [69, 2], [67, 2], [66, 2]], [[64, 4], [64, 4], [64, 4]],   // wish you a merry Christmas, we
+    [[69, 4], [69, 2], [71, 2], [69, 2], [67, 2]], [[66, 4], [62, 4], [62, 4]],   // wish you a merry Christmas, we
+    [[71, 4], [71, 2], [72, 2], [71, 2], [69, 2]], [[67, 4], [64, 4], [62, 2], [62, 2]], // wish you a merry Christmas and a
+    [[64, 4], [69, 4], [66, 4]], [[67, 8], [62, 4]],                              // happy new year! Good
   ],
 };
-const JB_A = [[[76, 4], [76, 4], [76, 8]], [[76, 4], [76, 4], [76, 8]], [[76, 4], [79, 4], [72, 6], [74, 2]], [[76, 16]]];
-const JB_CHORUS = {
-  name: 'chorus',
-  chords: ['C', 'C', 'C', 'C', 'F', 'C', 'D7', 'G7', 'C', 'C', 'C', 'C', 'F', 'C', 'G7', 'C'],
+const WISH_CHORUS = {
+  name: 'wishchorus', steps: 12,
+  chords: ['G', 'D', 'A7', 'D', 'Em', 'G', 'D7', 'G'],
   mel: [
-    ...JB_A,
-    [[77, 4], [77, 4], [77, 6], [77, 2]], [[77, 4], [76, 4], [76, 4], [76, 2], [76, 2]], r4(76, 74, 74, 76), [[74, 8], [79, 8]],
-    ...JB_A,
-    [[77, 4], [77, 4], [77, 6], [77, 2]], [[77, 4], [76, 4], [76, 4], [76, 2], [76, 2]], r4(79, 79, 77, 74), [[72, 16]],
+    [[67, 4], [67, 4], [67, 4]], [[66, 8], [66, 4]],                              // tidings we bring to
+    [[67, 4], [66, 4], [64, 4]], [[62, 8], [69, 4]],                              // you and your kin, good
+    [[71, 4], [69, 4], [67, 4]], [[74, 4], [62, 4], [62, 2], [62, 2]],            // tidings for Christmas and a
+    [[64, 4], [69, 4], [66, 4]], [[67, 8], [62, 4]],                              // happy new year! (we)
   ],
 };
-const DK_A = [
-  [[79, 6], [77, 2], [76, 4], [74, 4]], r4(72, 74, 76, 72), [[74, 2], [76, 2], [77, 2], [74, 2], [76, 6], [74, 2]], [[72, 4], [71, 4], [72, 8]],
-];
-const DECK = {
-  name: 'deck',
-  chords: ['C', 'C', 'G7', 'C', 'C', 'C', 'G7', 'C', 'G7', 'C', 'D7', 'G', 'C', 'C', 'G7', 'C'],
+// Joy to the World, in D, marching.
+const JOY = {
+  name: 'joy', steps: 16,
+  chords: ['D', 'D', 'A7', 'D', 'D', 'D', 'A7', 'G', 'D'],
   mel: [
-    ...DK_A, ...DK_A,
-    [[74, 6], [76, 2], [77, 4], [74, 4]], [[76, 6], [77, 2], [79, 4], [74, 4]], [[76, 2], [78, 2], [79, 4], [81, 2], [83, 2], [84, 4]], [[83, 4], [81, 4], [79, 8]],
-    ...DK_A,
+    [[74, 4], [73, 3], [71, 1], [69, 6], [67, 2]],                                // Joy to the world! The
+    [[66, 4], [64, 4], [62, 6], [69, 2]],                                         // Lord is come! Let
+    [[71, 6], [71, 2], [73, 6], [73, 2]],                                         // earth receive her
+    [[74, 12], [74, 2], [74, 2]],                                                 // King! Let ev-
+    [[73, 2], [71, 2], [69, 3], [69, 1], [67, 2], [66, 4], [66, 2]],              // -ery heart prepare Him room, and
+    [[66, 2], [66, 2], [66, 2], [66, 1], [67, 1], [69, 6], [67, 2]],              // heaven and nature sing, and
+    [[66, 2], [64, 2], [64, 2], [64, 1], [66, 1], [67, 6], [66, 2]],               // heaven and nature sing, and
+    [[74, 4], [71, 2], [69, 3], [67, 1], [66, 2], [67, 2], [66, 2]],              // heaven, and heaven and na-
+    [[64, 4], [62, 8], [62, 4]],                                                  // -ture sing! (we)
   ],
 };
-const SONG = [JB_VERSE, JB_CHORUS, DECK, JB_CHORUS];
-const INTRO = 2; // bars of sleigh bells and chords before the first verse
+const MAIN = {
+  bpm: 168,
+  intro: { name: 'intro', steps: 12, chords: ['G', 'D7'], mel: [[[null, 12]], [[null, 8], [62, 4]]] },
+  song: [WISH_VERSE, WISH_CHORUS, JOY, { ...WISH_VERSE, bright: true }, { ...WISH_CHORUS, bright: true }],
+};
+
+// ---- "Sleigh Chase" (a protector is after you)
+
+// God Rest Ye Merry Gentlemen, in E minor, then a driving tag of its own.
+const REST_LINE = [[[64, 4], [71, 4], [71, 4], [69, 4]], [[67, 4], [66, 4], [64, 4], [62, 4]], [[64, 4], [66, 4], [67, 4], [69, 4]]];
+const REST_A = {
+  name: 'restA', steps: 16,
+  chords: ['Em', 'Em', 'Em', 'B7', 'Em', 'Em', 'Em', 'B7'],
+  mel: [...REST_LINE, [[71, 12], [64, 4]], ...REST_LINE, [[71, 12], [71, 4]]],
+};
+const REST_B = {
+  name: 'restB', steps: 16,
+  chords: ['Am', 'G', 'Em', 'Am', 'Em', 'D', 'B7', 'Em'],
+  mel: [
+    [[72, 4], [69, 4], [71, 4], [72, 4]], [[74, 4], [76, 4], [71, 4], [69, 4]],
+    [[67, 4], [64, 4], [66, 4], [67, 4]], [[69, 8], [67, 4], [69, 4]],
+    [[71, 4], [71, 2], [69, 2], [67, 4], [64, 4]], [[66, 4], [67, 4], [69, 8]],
+    [[71, 2], [71, 2], [69, 2], [67, 2], [66, 4], [62, 4]], [[64, 12], [64, 4]],
+  ],
+};
+const CHASE = {
+  bpm: 184, chase: true,
+  intro: { name: 'intro', steps: 16, chords: ['B7'], mel: [[[null, 12], [64, 4]]] },
+  song: [REST_A, REST_B, { ...REST_A, bright: true }, REST_B],
+};
+
+const TRACKS = { main: MAIN, chase: CHASE };
+// every bar of a track, in order: the intro once, then the song round and round
+const barsOf = (tr) => tr.song.flatMap((sec) => sec.mel.map((_, i) => ({ sec, i })));
 
 class SoundSystem {
   constructor() {
@@ -72,6 +113,7 @@ class SoundSystem {
     this.nextBar = 0;
     this.barNo = 0;
     this.lastRoar = 0;
+    this.track = 'main';
   }
 
   // Create the audio graph on the first touch / click / key (browsers block sound before that).
@@ -116,16 +158,52 @@ class SoundSystem {
 
   // ---------------------------------------------------------------- music
 
+  // where the music being scheduled goes: the playing track's own gain (so a swap can fade it out)
+  out() { return this.trackOut || this.musicBus; }
+
+  // (re)start a track from its intro, on a fresh gain node, fading the one before away
+  beginTrack(name, at) {
+    const ctx = this.ctx, tr = TRACKS[name];
+    if (this.trackOut) {
+      const old = this.trackOut, t = ctx.currentTime;
+      old.gain.cancelScheduledValues(t);
+      old.gain.setValueAtTime(old.gain.value, t);
+      old.gain.linearRampToValueAtTime(0.0001, t + 0.35);
+      setTimeout(() => { try { old.disconnect(); } catch {} }, 1500);
+    }
+    this.trackOut = ctx.createGain();
+    this.trackOut.gain.setValueAtTime(0.0001, at);
+    this.trackOut.gain.linearRampToValueAtTime(1, at + 0.25);
+    this.trackOut.connect(this.musicBus);
+    this.track = name;
+    this.bars = barsOf(tr);
+    this.step = 60 / tr.bpm / 4;
+    this.barNo = 0;
+    this.nextBar = at;
+    if (tr.chase) { this.crash(at); this.riser(at); }       // a cymbal and a whoosh into the chase
+  }
+
+  // 'chase' while a protector is after you, 'main' the rest of the time
+  setMusic(name) {
+    if (!TRACKS[name]) return;
+    this.wantTrack = name;
+    if (!this.ctx || !this.started || name === this.track) return;
+    this.beginTrack(name, this.ctx.currentTime + 0.08);
+  }
+
   startMusic() {
     if (this.started) return;
     this.started = true;
-    this.nextBar = this.ctx.currentTime + 0.15;
+    this.beginTrack(this.wantTrack || 'main', this.ctx.currentTime + 0.15);
     // schedule a little ahead, a bar at a time
     const tick = () => {
       if (!this.ctx) return;
       while (this.nextBar < this.ctx.currentTime + 0.6) {
-        this.scheduleBar(this.nextBar, this.barNo);
-        this.nextBar += BAR;
+        const tr = TRACKS[this.track];
+        const intro = this.barNo < tr.intro.mel.length;
+        const at = intro ? { sec: tr.intro, i: this.barNo } : this.bars[(this.barNo - tr.intro.mel.length) % this.bars.length];
+        this.scheduleBar(this.nextBar, at.sec, at.i, intro, tr);
+        this.nextBar += this.step * at.sec.steps;
         this.barNo++;
       }
     };
@@ -133,50 +211,89 @@ class SoundSystem {
     this.timer = setInterval(tick, 120);
   }
 
-  scheduleBar(t0, n) {
-    const M = this.musicBus;
-    // the intro: sleigh bells shaking over C and G7, then the song round and round
-    const intro = n < INTRO;
-    const k = n - INTRO;
-    const sec = intro ? null : SONG[Math.floor(k / 16) % SONG.length];
-    const i = intro ? 0 : k % 16;
-    const ch = CHORDS[intro ? (n === 0 ? 'C' : 'G7') : sec.chords[i]];
-    const chorus = sec?.name === 'chorus', deck = sec?.name === 'deck', verse = sec?.name === 'verse';
+  scheduleBar(t0, sec, i, intro, tr) {
+    if (tr.chase) this.chaseBar(t0, sec, i, intro);
+    else this.mainBar(t0, sec, i, intro);
+  }
 
-    for (let s = 0; s < 16; s++) {
-      const t = t0 + s * STEP;
-      // sleigh bells: on every 8th, every 16th in the chorus, a bigger shake on the beat
-      if (s % 2 === 0 || chorus) this.sleigh(t, s % 4 === 0 ? 1 : 0.55);
-      if (intro) continue;
-      // soft drums: a round kick on 1 and 3, a brushed snare on 2 and 4 (from the second verse line)
-      if (s === 0 || s === 8) this.kick(t, 0.45);
-      if ((s === 4 || s === 12) && !(verse && i < 4)) this.brush(t);
-      // the bass: root and fifth, bouncing ("oom-pah"), with a walk up at the end of the bar
-      const walk = { 0: 0, 6: 7, 8: 7, 12: 12, 14: 7 };
-      if (walk[s] !== undefined && (s % 4 === 0 || deck || chorus)) {
-        this.tone(M, 'triangle', hz(ch.b + walk[s]), t, STEP * 2.6, 0.2);
-        this.tone(M, 'sine', hz(ch.b + walk[s] - 12), t, STEP * 2.2, 0.16);
-      }
-      // piano stabs on the off-beats (the jolly "chk" between the bass notes)
-      if (s === 4 || s === 12) for (const c of ch.n) this.tone(M, 'triangle', hz(c + 12), t, STEP * 1.4, 0.04, { cutoff: 3000 });
-    }
-    // a warm pad holding the chord
-    for (const c of ch.n) this.tone(M, 'sine', hz(c), t0, BAR * 0.98, 0.028);
-    // a chime at the start of each part
-    if (!intro && i === 0) this.bell(hz(84), t0, 2.2, 0.07);
-    if (intro) return;
-
-    // the melody: a glockenspiel, with a soft flute under it; the chorus doubles it an octave up
+  // the melody of a bar: a glockenspiel / lead, with a soft line an octave over it in bright parts
+  melody(t0, sec, i, { lead = 'triangle', vol = 0.07, cutoff = 2600, bell = 0.05, up = 0 } = {}) {
+    const M = this.out(), STEP = this.step;
     let at = 0;
     for (const [note, len] of sec.mel[i]) {
       if (note !== null) {
-        const t = t0 + at * STEP, dur = STEP * len;
-        this.tone(M, 'triangle', hz(note), t, Math.max(dur * 0.95, 0.12), verse ? 0.075 : 0.06, { cutoff: 2600, vibrato: len >= 8 });
-        this.bell(hz(note + 12), t, Math.min(1.2, dur + 0.4), chorus ? 0.07 : 0.05);
-        if (chorus || deck) this.tone(M, 'sine', hz(note + 24), t, Math.min(0.5, dur), 0.018);
+        const t = t0 + at * STEP, dur = STEP * len, n = note + up;
+        this.tone(M, lead, hz(n), t, Math.max(dur * 0.92, 0.1), vol, { cutoff, vibrato: len >= 8 });
+        if (bell) this.bell(hz(n + 12), t, Math.min(1.1, dur + 0.35), bell);
+        if (sec.bright) this.tone(M, 'sine', hz(n + 24), t, Math.min(0.45, dur), 0.02);
       }
       at += len;
     }
+  }
+
+  // "Merry Dash": a waltz (oom-pah-pah) or a march, sleigh bells on every eighth
+  mainBar(t0, sec, i, intro) {
+    const M = this.out(), STEP = this.step, N = sec.steps, waltz = N === 12;
+    const ch = CHORDS[sec.chords[i]];
+    for (let s = 0; s < N; s++) {
+      const t = t0 + s * STEP;
+      if (s % 2 === 0 || sec.bright) this.sleigh(t, s % 4 === 0 ? 1 : 0.55);
+      if (intro && s < N - 4) continue;
+      if (waltz) {
+        // oom (the bass on one) - pah - pah (piano chords on two and three)
+        if (s === 0) { this.kick(t, 0.42); this.tone(M, 'triangle', hz(ch.b), t, STEP * 3.4, 0.22); this.tone(M, 'sine', hz(ch.b - 12), t, STEP * 3, 0.16); }
+        if (s === 4 || s === 8) {
+          this.brush(t);
+          for (const c of ch.n) this.tone(M, 'triangle', hz(c + 12), t, STEP * 1.6, 0.045, { cutoff: 3200 });
+          if (s === 8 && i % 2) this.tone(M, 'triangle', hz(ch.b + 7), t, STEP * 2.4, 0.14);  // a walk to the fifth
+        }
+      } else {
+        if (s === 0 || s === 8) this.kick(t, 0.45);
+        if (s === 4 || s === 12) { this.brush(t); for (const c of ch.n) this.tone(M, 'triangle', hz(c + 12), t, STEP * 1.4, 0.04, { cutoff: 3000 }); }
+        const walk = { 0: 0, 6: 7, 8: 7, 12: 12, 14: 7 };
+        if (walk[s] !== undefined) { this.tone(M, 'triangle', hz(ch.b + walk[s]), t, STEP * 2.6, 0.2); this.tone(M, 'sine', hz(ch.b + walk[s] - 12), t, STEP * 2.2, 0.15); }
+      }
+    }
+    for (const c of ch.n) this.tone(M, 'sine', hz(c), t0, STEP * N * 0.98, 0.026);   // the warm pad
+    if (!intro && i === 0) this.bell(hz(84), t0, 2, 0.07);                           // a chime at each part
+    this.melody(t0, sec, i, { vol: 0.075, bell: sec.bright ? 0.07 : 0.05 });
+  }
+
+  // "Sleigh Chase": four-on-the-floor kick, snare on two and four, 16th hats and sleigh bells, a
+  // pulsing octave bass, syncopated string stabs, and the tune on a bright lead
+  chaseBar(t0, sec, i, intro) {
+    const M = this.out(), STEP = this.step, N = sec.steps;
+    const ch = CHORDS[sec.chords[i]];
+    for (let s = 0; s < N; s++) {
+      const t = t0 + s * STEP;
+      this.sleigh(t, s % 4 === 0 ? 1 : 0.5);
+      this.hat(t, s % 4 === 2 ? 0.09 : 0.035, s % 4 === 2 ? 0.1 : 0.05);
+      if (intro) { if (s >= 8 && s % 2 === 0) this.snare(t); continue; }       // a snare roll into it
+      if (s % 4 === 0) this.kick(t, 0.62);
+      if (s === 4 || s === 12) this.snare(t);
+      if (s % 2 === 0) {                                                       // the bass: eighths, root and octave
+        const n = ch.b + (s % 4 === 2 ? 12 : 0);
+        this.tone(M, 'sawtooth', hz(n), t, STEP * 1.6, 0.11, { cutoff: 900 });
+        this.tone(M, 'sine', hz(n - 12), t, STEP * 1.6, 0.14);
+      }
+      if (s === 0 || s === 3 || s === 6 || s === 10 || s === 12) {           // string stabs
+        for (const c of ch.n) this.tone(M, 'sawtooth', hz(c + 12), t, STEP * 1.1, 0.022, { cutoff: 2400 });
+      }
+    }
+    if (!intro && i === 0) this.crash(t0);
+    this.melody(t0, sec, i, { lead: 'square', vol: 0.05, cutoff: 3000, bell: 0.06, up: 0 });
+  }
+
+  // a rising whoosh (into the chase)
+  riser(t) {
+    const ctx = this.ctx, src = ctx.createBufferSource();
+    src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(6000, t + 0.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    src.connect(f).connect(g).connect(this.out());
+    src.start(t); src.stop(t + 0.8);
   }
 
   // a glockenspiel / church-bell strike: a pure tone with its bright, slightly out-of-tune overtones
@@ -185,7 +302,7 @@ class SoundSystem {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    g.connect(this.musicBus);
+    g.connect(this.out());
     for (const [m, v] of [[1, 1], [2.76, 0.32], [5.4, 0.12]]) {
       const o = ctx.createOscillator(), og = ctx.createGain();
       o.type = 'sine'; o.frequency.value = f * m; og.gain.value = v;
@@ -196,13 +313,13 @@ class SoundSystem {
 
   // sleigh bells: a bright jingly shake (filtered noise with a little metallic ring)
   sleigh(t, v = 1) {
-    this.noiseHit(this.musicBus, t, 0.08 + v * 0.05, 0.05 * v, { type: 'highpass', freq: 7200 });
-    this.noiseHit(this.musicBus, t + 0.018, 0.06, 0.03 * v, { type: 'bandpass', freq: 9800, q: 3 });
+    this.noiseHit(this.out(), t, 0.08 + v * 0.05, 0.05 * v, { type: 'highpass', freq: 7200 });
+    this.noiseHit(this.out(), t + 0.018, 0.06, 0.03 * v, { type: 'bandpass', freq: 9800, q: 3 });
     const f = 5600 + Math.random() * 1600;
-    this.tone(this.musicBus, 'sine', f, t + 0.01, 0.07, 0.008 * v);
+    this.tone(this.out(), 'sine', f, t + 0.01, 0.07, 0.008 * v);
   }
 
-  brush(t) { this.noiseHit(this.musicBus, t, 0.14, 0.12, { type: 'bandpass', freq: 3000, q: 0.5 }); }
+  brush(t) { this.noiseHit(this.out(), t, 0.14, 0.12, { type: 'bandpass', freq: 3000, q: 0.5 }); }
 
   tone(bus, type, freq, t, dur, vol, { cutoff = 0, vibrato = false } = {}) {
     const ctx = this.ctx;
@@ -245,15 +362,15 @@ class SoundSystem {
     o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
     g.gain.setValueAtTime(v, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    o.connect(g).connect(this.musicBus);
+    o.connect(g).connect(this.out());
     o.start(t); o.stop(t + 0.24);
   }
   snare(t) {
-    this.noiseHit(this.musicBus, t, 0.16, 0.32, { type: 'bandpass', freq: 2200, q: 0.6 });
-    this.tone(this.musicBus, 'triangle', 190, t, 0.1, 0.2);
+    this.noiseHit(this.out(), t, 0.16, 0.32, { type: 'bandpass', freq: 2200, q: 0.6 });
+    this.tone(this.out(), 'triangle', 190, t, 0.1, 0.2);
   }
-  hat(t, dur, vol) { this.noiseHit(this.musicBus, t, dur, vol, { type: 'highpass', freq: 8000 }); }
-  crash(t) { this.noiseHit(this.musicBus, t, 1.2, 0.12, { type: 'highpass', freq: 5000 }); }
+  hat(t, dur, vol) { this.noiseHit(this.out(), t, dur, vol, { type: 'highpass', freq: 8000 }); }
+  crash(t) { this.noiseHit(this.out(), t, 1.2, 0.12, { type: 'highpass', freq: 5000 }); }
 
   // ---------------------------------------------------------------- sound effects
 

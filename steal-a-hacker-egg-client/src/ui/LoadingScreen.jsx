@@ -25,7 +25,7 @@ export default function LoadingScreen() {
       <div className="ld-bg" />
       <div className="ld-shade" />
       <div className="ld-center">
-        <div className="ld-icon"><img src="./loading/icon.png" alt="" /><i /><i /><i /></div>
+        <div className="ld-icon"><img src="./loading/icon.jpg" alt="" /><i /><i /><i /></div>
         <h1 className="ld-title">
           Steal a Hacker Egg
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#22c55e" /><path d="M7 12.5 L10.5 16 L17.5 8.5" stroke="#fff" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>

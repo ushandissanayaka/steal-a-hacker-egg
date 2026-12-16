@@ -25,6 +25,7 @@ import { rollReward, buildReward, crateReward, limitedReward, asPhone } from '..
 import { bigPhone } from '../entities/Phones.js';
 import { hackerize } from '../entities/PhoneCatalog.js';
 import { installExtras } from './Extras.js';
+import { installAchievements } from './Achievements.js';
 import { GuardianTalk } from './GuardianTalk.js';
 
 // Stealing a box pays at once: STEAL_BONUS seconds of what it earns. What comes out of it earns more
@@ -115,6 +116,7 @@ export class BoxHunt {
     this.jumpFx = [];  // rings on the ground where you jumped
     this.ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.extrasInit(); // the new Shop, the Phone Index, the Event, gear (Extras.js)
+    this.achInit();    // lifetime counters and the achievements (Achievements.js)
     this.push({ stats: { ...this.stats } });
     this.syncEvent();
   }
@@ -203,6 +205,7 @@ export class BoxHunt {
         return { ...item(p), x: p.mesh.position.x, z: p.mesh.position.z, lx: l.x, lz: l.z };
       }),
       ...this.extrasSnapshot(),
+      ...this.achSnapshot(),
     };
   }
 
@@ -261,6 +264,7 @@ export class BoxHunt {
     this.applyLevels();
     this.push({ stats: { ...this.stats } });
     this.extrasLoad(d);
+    this.achLoad(d);
     this.syncBag();
   }
 
@@ -323,7 +327,7 @@ export class BoxHunt {
       if (!g.hunted) g.home = g.pos.clone();
       g.hunted = true;
       this.chase = { g, zoneId: zone.id, power: need, strong, attackT: 0, struck: false, grace: strong ? 1.5 : 0, talkT: 3 };
-      sound.roar(e.titan ? 1.5 : 1);
+      sound.setMusic('chase'); // the chase music, until you are safe or caught
       this.talk.say(g, strong || Math.random() < 0.5 ? 'steal' : 'slow', { force: true }); // "STOP, THIEF!"
     }
     this.toast(strong ? `You stole the ${e.kind.name}! Run back to the Safe Zone!` : `Too slow (⚡ ${formatMoney(need).slice(1)} needed)! Run!`, strong ? '#8cff5a' : '#ff6a5a');
@@ -403,6 +407,7 @@ export class BoxHunt {
 
   endChase() {
     sound.growl(false);
+    sound.setMusic('main'); // back to the merry music
     if (!this.chase) return;
     this.returning.push({ g: this.chase.g });
     this.chase = null;
@@ -459,10 +464,7 @@ export class BoxHunt {
       const speed = base * (c.strong ? 0.72 : 1.3) * (this.player.slow ? 0.5 : 1);
       const d = Math.hypot(g.pos.x - this.pos.x, g.pos.z - this.pos.z);
       const reach = 10 + 6 * (g.root.scale.x || 1);
-      // it growls behind you the whole chase (louder up close), and roars now and then
-      sound.growl(true, 1 - Math.min(1, Math.max(0, (d - reach) / (reach * 5))));
-      c.roarT = (c.roarT ?? 5) - dt;
-      if (c.roarT <= 0) { c.roarT = 5 + Math.random() * 3; sound.roar(d < reach * 2 ? 1.3 : 1); }
+      // (no growling or roaring: the protector shouts at you instead, see GuardianTalk)
       if (c.attackT > 0) {
         c.attackT += dt / 0.9;
         this.setStrike(g, c.attackT);
@@ -477,7 +479,7 @@ export class BoxHunt {
         // it lunges whenever it reaches you: too slow and it always does; fast enough and it only does
         // if you stop or dawdle (after a moment's start to get going)
         c.grace = Math.max(0, (c.grace || 0) - dt);
-        if (d < reach && c.grace <= 0) { c.attackT = 0.001; c.struck = false; sound.roar(1.4); this.talk.say(g, 'lunge', { force: true }); }
+        if (d < reach && c.grace <= 0) { c.attackT = 0.001; c.struck = false; this.talk.say(g, 'lunge', { force: true }); }
         // and it shouts after you every few seconds (closer: it says it nearly has you)
         c.talkT -= dt;
         if (c.talkT <= 0) { c.talkT = 3.2 + Math.random() * 2.4; this.talk.say(g, d < reach * 2.2 ? 'near' : 'chase'); }
@@ -559,6 +561,7 @@ export class BoxHunt {
   // The guardian got you: you fall, the pet runs off, and you get up again where you fell.
   caught(g) {
     this.talk.say(g, 'caught', { force: true });
+    this.lifeAdd('caught', 1);
     this.player.deadT = 3;
     this.shatter();
     if (this.carry) this.dropCarry();
@@ -640,6 +643,16 @@ export class BoxHunt {
     this.player.avatar.holding = true;
     this.held = { item, mesh };
     sound.coins?.(1);
+  }
+
+  // Boxity's menu "Reset Character": back in your own base, on your feet; a run out on the track ends
+  goHome() {
+    this.endRun();
+    const s = this.randomPenSpot(), b = this.player.body;
+    b.pos.set(s.x, this.penHeight() + 1, s.z);
+    b.vel.set(0, 0, 0);
+    this.player.deadT = 0;
+    this.player.root.position.copy(b.pos);
   }
 
   randomPenSpot() {
@@ -1770,3 +1783,4 @@ export class BoxHunt {
 }
 
 installExtras(BoxHunt); // the new Shop, Phone Index, Event, gear and side panels (Extras.js)
+installAchievements(BoxHunt); // lifetime counters and the achievements (Achievements.js)

@@ -106,14 +106,14 @@ export const SPEED_DOUBLE = [100_000, 2_000_000, 40_000_000, 800_000_000, 16e9];
 
 // The treadmill: the basic one and 5 upgrades, each with its own look. Each level adds this much Speed for every step you run
 // on it ("perRep"), grows the treadmill bigger and brings its own surroundings (Treadmill.js):
-// coconut trees, an octopus with jellyfish, stone pillars with lanterns, a diamond car, a thunder throne.
+// magic walls of glowing runes in its colour, grander every level.
 export const TREADMILLS = [
   { name: 'Basic Treadmill', perRep: 1, price: 0, plates: '#3a3f4c', bar: '#19e6ff' },
-  { name: 'Coconut Runner', perRep: 10, price: 5_000, plates: '#c8823a', bar: '#7dff5a' },
-  { name: 'Abyss Runner', perRep: 100, price: 250_000, plates: '#1a2440', bar: '#19f0ff' },
-  { name: 'Temple Runner', perRep: 1_000, price: 25_000_000, plates: '#8a8478', bar: '#ffb43a' },
-  { name: 'Diamond Runner', perRep: 10_000, price: 2.5e9, plates: '#cfeeff', bar: '#5ae8ff' },
-  { name: 'Thunder Runner', perRep: 100_000, price: 250e9, plates: '#2a1458', bar: '#ffd23a' },
+  { name: 'Rune Runner', perRep: 10, price: 5_000, plates: '#c8823a', bar: '#7dff5a' },
+  { name: 'Arcane Runner', perRep: 100, price: 250_000, plates: '#1a2440', bar: '#19f0ff' },
+  { name: 'Mystic Runner', perRep: 1_000, price: 25_000_000, plates: '#8a8478', bar: '#ffb43a' },
+  { name: 'Astral Runner', perRep: 10_000, price: 2.5e9, plates: '#cfeeff', bar: '#5ae8ff' },
+  { name: 'Celestial Runner', perRep: 100_000, price: 250e9, plates: '#2a1458', bar: '#ffd23a' },
 ];
 // the saves and the server still call the treadmill level "dumbbell"
 export const DUMBBELLS = TREADMILLS;

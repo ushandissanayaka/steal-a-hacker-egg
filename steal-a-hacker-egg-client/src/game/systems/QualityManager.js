@@ -46,6 +46,10 @@ export class QualityManager {
     this.listeners = new Set();
     const weak = this.weakDevice();
     this.tier = weak ? 1 : 2; // Low on weak devices, else Medium
+    this.perfTier = this.tier; // what the device's performance alone allows (the signal never lowers this)
+    this.viewK = 1;            // how far the fog lets you see, eased between 0.55 and 1 (see view())
+    this.shadowOk = false;     // shadows only once the signal and the frame rate are both great
+    this.shadowFor = 0;
     this.apply(true);
   }
 
@@ -68,14 +72,23 @@ export class QualityManager {
     else if ((this.jitter || 0) > 70) s = Math.min(s, 1);
     else if (this.ping > 220) s = Math.min(s, 1);
     if (typeof navigator.onLine === 'boolean' && !navigator.onLine) s = 0;
+    if (this.lastPongAt && performance.now() - this.lastPongAt > 6000) s = 0; // the server has stopped answering
     return s;
   }
 
   // The best tier the signal allows: poor signal keeps it at Low, fair at Medium.
-  cap() { return [1, 2, 4][this.signal()]; }
+  cap() { return Math.min([1, 2, 4][this.signal()], this.userCap ?? 4); }
+
+  // Boxity's graphics_quality setting: the highest tier the auto quality may climb to
+  setUserCap(name) {
+    const cap = { Low: 1, Medium: 2, High: 3, Ultra: 4 }[name];
+    this.userCap = cap ?? 4;
+    if (this.tier > this.userCap) { this.tier = this.userCap; this.apply(); }
+  }
 
   // the ping, and how much it jumps about (jitter): an unstable signal counts as a poor one
   setPing(ms) {
+    this.lastPongAt = performance.now();
     if (this.ping) this.jitter = (this.jitter || 0) * 0.7 + Math.abs(ms - this.ping) * 0.3;
     this.ping = this.ping ? this.ping * 0.7 + ms * 0.3 : ms;
   }
@@ -124,7 +137,7 @@ export class QualityManager {
     this.cullT -= rawDt;
     if (this.cullT > 0) return;
     this.cullT = CULL_EVERY;
-    const t = this.settings, cam = this.camera.position;
+    const t = { ...this.settings, ...this.view() }, cam = this.camera.position;
     const deep = t.fogNear + (t.fogFar - t.fogNear) * 0.6;   // 60% into the fog
     let hidden = 0;
     for (const d of this.details) {
@@ -148,28 +161,74 @@ export class QualityManager {
     // Medium redraws the sun's shadows every other frame; High and Ultra every frame
     this.frameNo = (this.frameNo || 0) + 1;
     const sm = this.renderer.shadowMap;
-    if (this.settings.shadows) { sm.autoUpdate = false; if (this.frameNo % this.settings.shadowEvery === 0) sm.needsUpdate = true; }
+    if (this.sun?.castShadow) { sm.autoUpdate = false; if (this.frameNo % this.settings.shadowEvery === 0) sm.needsUpdate = true; }
+    this.easeView(rawDt);
     if (document.hidden) return;
     this.checkT -= rawDt;
     if (this.checkT > 0) return;
     this.checkT = CHECK_EVERY;
-    const cap = this.cap();
-    let next = this.tier;
-    if (this.tier > cap) next = cap;                                   // the signal got worse
-    else if (this.fps < SLOW_FPS && this.tier > 0) { next = this.tier - (this.fps < 25 && this.tier > 1 ? 2 : 1); this.smoothFor = -6; } // very slow: two steps at once // running slow: drop now, and wait before trying higher again
+    // the device's own tier, by its frame rate alone: drop at once when slow (two steps when very
+    // slow, and wait before trying higher again); one step up after a while of smooth running
+    const top = this.userCap ?? 4;
+    let perf = Math.min(this.perfTier, top);
+    if (this.fps < SLOW_FPS && perf > 0) { perf -= this.fps < 25 && perf > 1 ? 2 : 1; this.smoothFor = -6; }
     else if (this.fps > SMOOTH_FPS) {
       this.smoothFor += CHECK_EVERY;
-      if (this.smoothFor >= UP_AFTER && this.tier < cap) { next = this.tier + 1; this.smoothFor = 0; } // smooth for a while: one step up
+      if (this.smoothFor >= UP_AFTER && perf < top) { perf += 1; this.smoothFor = 0; }
     } else this.smoothFor = Math.max(0, this.smoothFor);
-    if (next !== this.tier) { this.tier = next; this.apply(); }
+    // the shadows: on only while the signal is great and the game runs smooth (for a few seconds),
+    // off the moment either dips
+    const great = this.signal() === 2 && this.fps > SMOOTH_FPS;
+    this.shadowFor = great ? this.shadowFor + CHECK_EVERY : 0;
+    const shadowOk = this.shadowOk ? this.signal() === 2 && this.fps >= SLOW_FPS : this.shadowFor >= 4;
+    // everything else follows the lower of the two: the device and the signal
+    const next = Math.min(perf, this.cap());
+    if (next !== this.tier || perf !== this.perfTier || shadowOk !== this.shadowOk) {
+      this.perfTier = perf; this.tier = next; this.shadowOk = shadowOk;
+      this.apply();
+    }
+  }
+
+  // How far you see right now. The fog closes in a little, smoothly, while the signal is weak or the
+  // game runs slow (fewer far things to load and draw), and opens again when things are good. Its
+  // near edge never comes closer than KEEP_NEAR + 60, so the player and all round them stay clear.
+  view() {
+    const t = this.settings, k = this.viewK;
+    const fogNear = Math.max(KEEP_NEAR + 60, t.fogNear * k);
+    const fogFar = Math.max(fogNear + 220, t.fogFar * k);
+    return { fogNear, fogFar, far: Math.min(t.far, fogFar + 120) };
+  }
+  easeView(rawDt) {
+    const s = this.signal();
+    let want = [0.6, 0.8, 1][s];
+    if (this.fps < SLOW_FPS) want -= 0.15;
+    if (this.fps < 25) want -= 0.1;
+    want = Math.max(0.55, want);
+    const dt = Math.min(rawDt, 0.25);
+    const before = this.viewK;
+    // closing in is a bit quicker than opening up again (about 3 s against 8 s), never a jump
+    this.viewK += (want - this.viewK) * Math.min(1, dt * (want < this.viewK ? 0.35 : 0.12));
+    if (Math.abs(this.viewK - (this.viewApplied ?? -1)) > 0.01) this.applyView();
+    return before !== this.viewK;
+  }
+  applyView() {
+    this.viewApplied = this.viewK;
+    const v = this.view();
+    if (this.scene.fog) { this.scene.fog.near = v.fogNear; this.scene.fog.far = v.fogFar; }
+    this.camera.far = v.far;
+    this.camera.updateProjectionMatrix();
   }
 
   apply(first = false) {
     const t = this.settings;
     const { renderer, scene, camera, sun } = this;
-    renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, t.dpr))); // never under the screen's own pixels
+    // the resolution follows the device's performance only, never the signal: whatever the signal,
+    // the player and everything near them stay sharp (and never under the screen's own pixels)
+    const sharp = TIERS[Math.max(this.tier, Math.min(this.perfTier ?? this.tier, this.userCap ?? 4))];
+    renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, sharp.dpr)));
+    const shadows = t.shadows && this.shadowOk;
     if (sun) {
-      if (sun.castShadow !== t.shadows) sun.castShadow = t.shadows;
+      if (sun.castShadow !== shadows) sun.castShadow = shadows;
       // the shadows cover only so far round the player (smaller on Medium)
       const b = sun.shadow.camera;
       if (b.right !== t.shadowBox) { Object.assign(b, { left: -t.shadowBox, right: t.shadowBox, top: t.shadowBox, bottom: -t.shadowBox }); b.updateProjectionMatrix(); }
@@ -181,17 +240,17 @@ export class QualityManager {
     }
     renderer.shadowMap.type = this.tier >= 3 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.shadowMap.needsUpdate = true;
-    if (scene.fog) { scene.fog.near = t.fogNear; scene.fog.far = t.fogFar; }
-    camera.far = t.far;
-    camera.updateProjectionMatrix();
-    if (!first) for (const fn of this.listeners) fn(this);
+    this.applyView();
+    // (the listeners only hear of a new tier, not of the shadows coming and going)
+    if (!first && this.notifiedTier !== this.tier) for (const fn of this.listeners) fn(this);
+    this.notifiedTier = this.tier;
   }
 
   // For the HUD: signal bars (1-4), ping, fps and the tier's name.
   status() {
     const s = this.signal();
     const bars = !this.ping ? [1, 3, 4][s] : this.ping < 90 ? 4 : this.ping < 180 ? 3 : this.ping < 350 ? 2 : 1;
-    return { bars: Math.min(bars, [1, 3, 4][s]), ping: Math.round(this.ping), fps: Math.round(this.fps), tier: this.settings.name };
+    return { bars: Math.min(bars, [1, 3, 4][s]), ping: Math.round(this.ping), fps: Math.round(this.fps), tier: this.settings.name, shadows: !!this.sun?.castShadow, view: Math.round(this.viewK * 100) };
   }
 
   // How far away another player still animates every frame and shows their name.

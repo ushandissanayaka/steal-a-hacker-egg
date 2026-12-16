@@ -95,7 +95,7 @@ export const PHONE_BASE = (zoneId) => 15 + zoneId * 0.6;
 export function phoneHeight(zoneId, variant, k = 0.5, titan = false) {
   const base = PHONE_BASE(zoneId);
   if (titan) return base * 2.1 * (0.95 + k * 0.15) * (variant === 'brick' ? 1.08 : 1);
-  return base * (TYPE_SCALE[variant] || 1) * (0.8 + k * 0.45); // each one its own size: 80% to 125%
+  return Math.max(base * 0.75, base * (TYPE_SCALE[variant] || 1) * (0.7 + k * 0.8)); // each one its own size: 70% to 150% (always at least twice the player)
 }
 // A phone saved while phones were still small: bring it up to the new size.
 export function bigPhone(r, titan = false) {
@@ -124,4 +124,5 @@ export function rollPhone(zoneId = 1, rand = Math.random, { titan = false } = {}
 // ------------------------------------------------------------------ the 3D model
 
 // Every hatched one is a blocky Bloxity character now (Hackers.js), in its own clothes and colours.
-export { buildHacker as buildPhone } from './Hackers.js';
+// what hatches out of an egg: a protector-like character in colours of its own (BlockStage.js)
+export { buildHatchedKeeper as buildPhone } from './BlockStage.js';
