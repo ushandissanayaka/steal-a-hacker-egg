@@ -1,0 +1,169 @@
+// One Starting Place: up to MAX_CLIENTS players, one frame each. The server checks who each player is
+// (Boxity token), gives them a free frame, sends them their saved progress and keeps saving it, and
+// shares everyone's position, look and the boxes and PCs in their frame with the others.
+
+import colyseus from 'colyseus';
+
+const { Room } = colyseus;
+import { MAX_CLIENTS } from '../shared/gameData.js';
+import { RoomState, PlayerState } from './schema.js';
+import { verifyPlayer } from '../auth/legionAuth.js';
+import { knobValues, liveEvents, onKnobsChange } from '../game/events.js';
+import { loadForPlayer, saveProfile, cleanSave } from '../game/profiles.js';
+import { reportScores } from '../game/leaderboardReporter.js';
+import { recordScore, boards } from '../game/leaderboard.js';
+
+const BOARD_EVERY = 60; // seconds between leaderboard updates (the boards count down to it)
+// A player whose connection drops (a weak signal, the tab asleep, a network switch) keeps their seat
+// and their frame this long: the client reconnects into them, nothing is reset and nobody else can
+// take the frame. Only after this are they really gone.
+const RECONNECT_SECONDS = 60;
+// A player who comes back to this room later gets the frame they had, if it is still free.
+const PLOT_MEMORY_MS = 30 * 60 * 1000;
+
+const short = (v, n) => String(v ?? '').slice(0, n);
+// a player's look (JSON of their Boxity equipped ids) with the outfit key Boxity verified for them
+function withOutfit(look, outfitKey) {
+  if (!outfitKey) return look;
+  try { return short(JSON.stringify({ ...JSON.parse(look || '{}'), outfitKey }), 2000); } catch { return look; }
+}
+const fin = (v) => { try { const n = Number(v); return Number.isFinite(n) ? n : 0; } catch { return 0; } };
+
+export class StartingPlaceRoom extends Room {
+  maxClients = MAX_CLIENTS;
+
+  onCreate() {
+    // Boxity events: everyone in the room gets the new live values when they change
+    this.stopKnobs = onKnobsChange(() => this.broadcast('knobs', { knobs: knobValues(), events: liveEvents() }));
+    this.setState(new RoomState());
+    this.setPatchRate(66);
+    this.who = new Map(); // sessionId -> { key, account }
+
+    this.onMessage('move', (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !m) return;
+      p.x = fin(m.x); p.y = fin(m.y); p.z = fin(m.z); p.ry = fin(m.ry); p.anim = short(m.anim, 12);
+    });
+    this.onMessage('show', (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !m) return;
+      if ('pets' in m) p.pets = short(m.pets, 9000); // the boxes and PCs in their frame
+      if ('look' in m) p.look = short(m.look, 2000);
+      if ('name' in m && !this.who.get(client.sessionId)?.account) p.name = short(m.name, 24); // guests pick their shown name
+      if ('pfp' in m) p.pfp = short(m.pfp, 400);
+      if ('penLevel' in m) p.penLevel = Math.max(1, Math.min(6, Math.floor(Number(m.penLevel)) || 1));
+      if ('gear' in m) p.gear = short(m.gear, 48);
+      if ('bell' in m) p.bell = Math.max(0, Math.min(11, Math.floor(Number(m.bell)) || 0));
+    });
+    // the leaderboards: every player gets the top 10 of both boards and their own place, every minute
+    this.boardAt = Date.now();
+    this.clock.setInterval(() => {
+      this.boardAt = Date.now();
+      for (const c of this.clients) this.sendBoards(c);
+    }, BOARD_EVERY * 1000);
+
+    // A Shop tool hit on another player (the Freeze Gun, the Ban Hammer, the bat): passed on to them,
+    // and shown to everyone else. One hit a second at most from each player.
+    this.zapAt = new Map();
+    this.onMessage('zap', (client, m) => {
+      const kind = m?.kind;
+      if (!['freeze', 'ban', 'bonk'].includes(kind) || typeof m?.to !== 'string' || m.to === client.sessionId) return;
+      const now = Date.now();
+      if (now - (this.zapAt.get(client.sessionId) || 0) < 1000) return;
+      this.zapAt.set(client.sessionId, now);
+      const target = this.clients.find((c) => c.sessionId === m.to);
+      if (!target) return;
+      const by = this.state.players.get(client.sessionId)?.name || 'A rival';
+      target.send('zapped', { kind, by });
+      for (const c of this.clients) if (c !== target && c !== client) c.send('zapfx', { id: m.to, kind });
+    });
+
+    // Signed in mid-game: the player becomes their account right here, in the same room and the same
+    // frame (they never leave and join again). The server verifies the token itself.
+    this.onMessage('auth', async (client, m) => {
+      try {
+        const now = this.who.get(client.sessionId);
+        const who = await verifyPlayer({ token: m?.token, guestKey: m?.guestKey }, client.sessionId);
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !who.account || who.key === now?.key) return;
+        this.who.set(client.sessionId, who);
+        p.name = who.name || p.name;
+        if (who.outfitKey) p.look = withOutfit(p.look, who.outfitKey);
+        let profile = null;
+        try { profile = await loadForPlayer(who); } catch (err) { console.warn('[room] could not load a save:', err?.message || err); }
+        if (!this.state.players.has(client.sessionId)) return;
+        client.send('welcome', { plot: p.plot, profile, account: true, name: p.name, switched: true });
+        if (profile) recordScore(who.key, p.name, profile);
+        this.sendBoards(client);
+      } catch (err) { console.warn('[room] auth switch failed:', err?.message || err); }
+    });
+
+    // ping: sent straight back, so the client can measure its round trip (its signal)
+    this.onMessage('ping', (client, t) => { if (typeof t === 'number') client.send('pong', t); });
+    this.onMessage('save', (client, data) => {
+      try {
+        const who = this.who.get(client.sessionId);
+        const clean = cleanSave(data);
+        if (!who || !clean) return;
+        saveProfile(who.key, clean);
+        reportScores(who.key, clean);
+        recordScore(who.key, this.state.players.get(client.sessionId)?.name, clean);
+      } catch (err) {
+        console.warn('[room] bad save from', client.sessionId, err?.message || err); // one bad message never stops the server
+      }
+    });
+  }
+
+  async onAuth(client, options) {
+    return verifyPlayer(options || {}, client.sessionId);
+  }
+
+  async onJoin(client, options, who) {
+    this.who.set(client.sessionId, who);
+    // their frame from before (back in the same room), else the first free one
+    const taken = new Set([...this.state.players.values()].map((p) => p.plot));
+    const had = this.plotOf?.get(who.key);
+    let plot = 0;
+    const want = Number.isInteger(options?.wantPlot) && options.wantPlot >= 0 && options.wantPlot < MAX_CLIENTS ? options.wantPlot : -1;
+    if (had && Date.now() - had.at < PLOT_MEMORY_MS && !taken.has(had.plot)) plot = had.plot;
+    else if (want >= 0 && !taken.has(want)) plot = want; // coming from another room (a server restart): the same spot
+    else while (taken.has(plot)) plot++;
+    const p = new PlayerState();
+    p.plot = plot;
+    p.name = who.name || short(options?.name, 24) || 'Player';
+    p.pfp = short(options?.pfp, 400);
+    p.look = withOutfit(short(options?.look, 2000), who.outfitKey); // the verified outfit key wins
+    this.state.players.set(client.sessionId, p);
+    // a database hiccup must not throw here: an error in onJoin closes the player's connection
+    let profile = null;
+    try { profile = await loadForPlayer(who); } catch (err) { console.warn('[room] could not load a save:', err?.message || err); }
+    if (!this.state.players.has(client.sessionId)) return; // they left while it loaded
+    client.send('welcome', { plot, profile, account: who.account, name: p.name });
+    client.send('knobs', { knobs: knobValues(), events: liveEvents() });
+    if (profile) recordScore(who.key, p.name, profile);
+    this.sendBoards(client);
+  }
+
+  sendBoards(client) {
+    const who = this.who.get(client.sessionId);
+    const next = Math.max(1, Math.round(BOARD_EVERY - (Date.now() - this.boardAt) / 1000));
+    client.send('leaders', { ...boards(who?.key), next });
+  }
+
+  onDispose() { this.stopKnobs?.(); }
+
+  async onLeave(client, consented) {
+    // dropped (not a chosen leave): hold the seat and the frame while they reconnect
+    if (!consented) {
+      try {
+        await this.allowReconnection(client, RECONNECT_SECONDS);
+        client.send('knobs', { knobs: knobValues(), events: liveEvents() });
+        return; // back in the same seat, same frame, same everything
+      } catch { /* they did not come back in time */ }
+    }
+    const p = this.state.players.get(client.sessionId), who = this.who.get(client.sessionId);
+    if (p && who) (this.plotOf ??= new Map()).set(who.key, { plot: p.plot, at: Date.now() });
+    this.state.players.delete(client.sessionId);
+    this.who.delete(client.sessionId);
+  }
+}
